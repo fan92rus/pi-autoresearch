@@ -204,3 +204,12 @@ export function readRowsStrict(workDir: string, campaignId: string, fileName: st
     }
   });
 }
+
+/** Evidence is mandatory once a campaign is measured; a missing file is not empty credit. */
+export function readRequiredRows(workDir: string, campaignId: string, fileName: string): unknown[] {
+  const dir = campaignDir(workDir, campaignId);
+  if (dir === null) throw new Error("invalid campaignId");
+  const filePath = path.join(dir, fileName);
+  if (!fs.existsSync(filePath)) throw new Error(`missing ${fileName}`);
+  return readRowsStrict(workDir, campaignId, fileName);
+}

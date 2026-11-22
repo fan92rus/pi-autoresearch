@@ -18,6 +18,7 @@ import {
 import {
   DECISIONS_FILE,
   EVIDENCE_FILE,
+  readRequiredRows,
   readRowsStrict,
   readStoredConfig,
   scorerChanged,
@@ -87,7 +88,7 @@ export function measure(argv: string[]): { code: number; lines: string[]; error?
   let credit;
   try {
     credit = evaluateCredit(
-      readRowsStrict(workDir, campaignId, EVIDENCE_FILE),
+      readRequiredRows(workDir, campaignId, EVIDENCE_FILE),
       readRowsStrict(workDir, campaignId, DECISIONS_FILE),
     );
   } catch (error) {
