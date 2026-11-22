@@ -8,6 +8,8 @@
  */
 
 import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import {
   BUGFIX_METRIC_VERSION,
   computeBugfixScore,
@@ -51,13 +53,25 @@ function changedLineCount(config: {
   if (diff.code !== 0) {
     throw new Error(`git diff failed (exit ${diff.code}): ${(diff.stderr || diff.stdout).slice(0, 500)}`);
   }
-  return diff.stdout.split(/\r?\n/).filter((line) => line.trim() !== "").reduce((total, line) => {
+  const tracked = diff.stdout.split(/\r?\n/).filter((line) => line.trim() !== "").reduce((total, line) => {
     const columns = line.split("\t");
     if (columns.length < 3) return total;
     const added = columns[0] === "-" ? 0 : Number(columns[0]);
     const deleted = columns[1] === "-" ? 0 : Number(columns[1]);
     return total + (Number.isFinite(added) ? added : 0) + (Number.isFinite(deleted) ? deleted : 0);
   }, 0);
+  const untracked = run(
+    "git", ["ls-files", "--others", "--exclude-standard", "--", ...config.scopePaths],
+    workDir, false, 60_000,
+  );
+  if (untracked.code !== 0) {
+    throw new Error(`git ls-files failed (exit ${untracked.code}): ${(untracked.stderr || untracked.stdout).slice(0, 500)}`);
+  }
+  const extra = untracked.stdout.split(/\r?\n/).filter((line) => line.trim() !== "").reduce((total, file) => {
+    const content = fs.readFileSync(path.join(workDir, file), "utf8");
+    return total + content.split(/\r?\n/).filter((line) => line.trim() !== "").length;
+  }, 0);
+  return tracked + extra;
 }
 
 export function measure(argv: string[]): { code: number; lines: string[]; error?: string } {
