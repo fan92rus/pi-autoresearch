@@ -74,12 +74,22 @@ function changedLineCount(config: {
   return tracked + extra;
 }
 
+function validateBaseRef(baseRef: string, workDir: string): string | null {
+  const resolved = run("git", ["rev-parse", "--verify", `${baseRef}^{commit}`], workDir, false, 30_000);
+  if (resolved.code !== 0) return `baseRef ${baseRef} does not resolve to a commit`;
+  const ancestor = run("git", ["merge-base", "--is-ancestor", baseRef, "HEAD"], workDir, false, 30_000);
+  if (ancestor.code !== 0) return `baseRef ${baseRef} is not an ancestor of HEAD`;
+  return null;
+}
+
 export function measure(argv: string[]): { code: number; lines: string[]; error?: string } {
   const campaignId = optionValue(argv, "--campaign");
   if (campaignId === null) return { code: 2, lines: [], error: "--campaign <id> is required" };
   const workDir = optionValue(argv, "--cwd") ?? process.cwd();
   const stored = readStoredConfig(workDir, campaignId);
   if (!stored.ok) return { code: 2, lines: [], error: stored.error };
+  const baseRefProblem = validateBaseRef(stored.value.config.baseRef, workDir);
+  if (baseRefProblem !== null) return { code: 2, lines: [], error: baseRefProblem };
 
   const suite = run(stored.value.config.testCommand, [], workDir, true, 600_000);
   const summary = parseTestSummary(`${suite.stdout}\n${suite.stderr}`);
