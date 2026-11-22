@@ -71,6 +71,13 @@ export function measure(argv: string[]): { code: number; lines: string[]; error?
   if (!summary.ok) {
     return { code: 2, lines: [], error: `${summary.error}; suite exit ${suite.code}` };
   }
+  if ((suite.code === 0) !== (summary.value.fail === 0)) {
+    return {
+      code: 2,
+      lines: [],
+      error: `suite exit ${suite.code} disagrees with ${summary.value.fail} TAP failures`,
+    };
+  }
   let changedLines: number;
   try {
     changedLines = changedLineCount(stored.value.config, workDir);
