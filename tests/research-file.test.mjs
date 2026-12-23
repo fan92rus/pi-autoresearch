@@ -1,0 +1,203 @@
+/**
+ * Increment-2 contract gate (openspec research-loop-rewrite, design.md
+ * "API research-file.ts" + Q5): self-contained round-trip of the research-file
+ * module — no pi-stub dependency, so the gate covers the contract module.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import {
+  readResearchFile,
+  parseResearchFile,
+  serializeResearchFile,
+  createResearchFile,
+  appendNote,
+  setStatus,
+  archiveResearchFile,
+  buildInjection,
+} from "../extensions/pi-research-loop/research-file.ts";
+
+function tmpProject() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "research-loop-"));
+  return { dir, researchPath: path.join(dir, ".auto", "research.md") };
+}
+
+test("contract API: exactly the 8 design.md functions are exported", () => {
+  const fns = {
+    readResearchFile,
+    parseResearchFile,
+    serializeResearchFile,
+    createResearchFile,
+    appendNote,
+    setStatus,
+    archiveResearchFile,
+    buildInjection,
+  };
+  assert.equal(Object.keys(fns).length, 8);
+  for (const [name, fn] of Object.entries(fns)) {
+    assert.equal(typeof fn, "function", `${name} must be a function`);
+  }
+});
+
+test("Q5 round-trip: create -> append -> setStatus -> parse -> serialize -> archive -> buildInjection", () => {
+  const { dir, researchPath } = tmpProject();
+  const state = createResearchFile(researchPath, {
+    goal: "Reduce p99 latency of the export path",
+    criteria: "p99 < 200ms on the benchmark suite",
+    measureCommand: "npm run bench",
+  });
+  assert.equal(state.status, "active");
+  assert.ok(fs.existsSync(researchPath));
+
+  const id1 = appendNote(researchPath, { kind: "hypothesis", text: "caching the manifest helps" });
+  const id2 = appendNote(researchPath, { kind: "finding", text: "p99 dropped 12 percent" });
+  assert.equal(id1, "n1");
+  assert.equal(id2, "n2");
+
+  setStatus(researchPath, "finish-pending");
+  const parsed = readResearchFile(researchPath);
+  assert.equal(parsed.status, "finish-pending");
+  assert.equal(parsed.goal, "Reduce p99 latency of the export path");
+  assert.equal(parsed.criteria, "p99 < 200ms on the benchmark suite");
+  assert.equal(parsed.measureCommand, "npm run bench");
+  assert.equal(parsed.notes.length, 2);
+  assert.equal(parsed.notes[0].kind, "hypothesis");
+  assert.equal(parsed.notes[1].kind, "finding");
+  assert.match(parsed.notes[0].timestamp, /^\d{4}-\d{2}-\d{2}T/);
+
+  // serialize -> parse is the identity on the state
+  const text = serializeResearchFile(parsed);
+  assert.deepEqual(parseResearchFile(text), parsed);
+
+  // archive moves the file out of .auto/
+  const archiveDir = path.join(dir, ".auto", "research-archive");
+  const archived = archiveResearchFile(researchPath, archiveDir);
+  assert.equal(fs.existsSync(researchPath), false);
+  assert.ok(fs.existsSync(archived));
+  assert.match(path.basename(archived), /^research-\d{8}T\d{6}Z(-\d+)?\.md$/);
+
+  // injection: full goal card + notes within budget
+  const injected = buildInjection(parsed, 16 * 1024);
+  assert.ok(injected.includes("Reduce p99 latency of the export path"));
+  assert.ok(injected.includes("caching the manifest helps"));
+  assert.ok(Buffer.byteLength(injected, "utf8") <= 16 * 1024);
+});
+
+test("status enum: invalid status is refused on parse and on setStatus", () => {
+  assert.throws(() => parseResearchFile("# Research Loop\nstatus: bogus\n"), /invalid status/);
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  assert.throws(() => setStatus(researchPath, "done"), /invalid status/);
+});
+
+test("note kinds: all five kinds parse; unknown kind is refused", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  for (const kind of ["hypothesis", "finding", "decision", "question", "result"]) {
+    appendNote(researchPath, { kind, text: `kind ${kind}` });
+  }
+  const parsed = readResearchFile(researchPath);
+  assert.deepEqual(
+    parsed.notes.map((n) => n.kind),
+    ["hypothesis", "finding", "decision", "question", "result"],
+  );
+  assert.throws(() => appendNote(researchPath, { kind: "vibes", text: "x" }), /unknown note kind/);
+});
+
+test("note text must be a single line", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  assert.throws(() => appendNote(researchPath, { kind: "finding", text: "line1\nline2" }), /single line/);
+});
+
+test("note ids survive gaps (n7 -> n8)", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  const text = [
+    "# Research Loop",
+    "status: active",
+    "## Goal",
+    "g",
+    "## Criteria",
+    "c",
+    "## Measure command",
+    "",
+    "## Notes",
+    "- [n1] (2026-12-23T00:00:00Z) hypothesis: first",
+    "- [n7] (2026-12-23T00:01:00Z) finding: seventh",
+    "",
+  ].join("\n");
+  fs.writeFileSync(researchPath, text, "utf8");
+  assert.equal(appendNote(researchPath, { kind: "result", text: "eighth" }), "n8");
+});
+
+test("finished research refuses new notes; missing file is null / refusing", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  setStatus(researchPath, "finished");
+  assert.throws(() => appendNote(researchPath, { kind: "finding", text: "x" }), /finished/);
+  const missing = path.join(path.dirname(researchPath), "nope.md");
+  assert.equal(readResearchFile(missing), null);
+  assert.throws(() => appendNote(missing, { kind: "finding", text: "x" }), /not found/);
+});
+
+test("injection budget: goal card stays complete, notes are dropped when over budget", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, {
+    goal: "GOAL-CARD",
+    criteria: "CRITERIA",
+    measureCommand: "CMD",
+  });
+  appendNote(researchPath, { kind: "finding", text: "x".repeat(5000) });
+  const state = readResearchFile(researchPath);
+  const tight = buildInjection(state, 200);
+  assert.ok(tight.includes("GOAL-CARD"));
+  assert.ok(!tight.includes("xxxxx"), "oversized note must not fit a 200-byte budget");
+  const roomy = buildInjection(state, 1024 * 1024);
+  assert.ok(roomy.includes("xxxxx"));
+});
+
+test("createResearchFile rejects card fields containing structural marker lines (round-trip guard)", () => {
+  const { researchPath } = tmpProject();
+  // A 'status:' line inside goal must be refused (it would flip the status).
+  assert.throws(
+    () => createResearchFile(researchPath, { goal: "watch\nstatus: finished\nend", criteria: "c" }),
+    /structural lines/,
+  );
+  // A '## ' line inside criteria must be refused (it re-routes sections).
+  assert.throws(
+    () => createResearchFile(researchPath, { goal: "g", criteria: "all of\n## Measure command\nx" }),
+    /structural lines/,
+  );
+  // A '## ' line inside measureCommand must be refused too.
+  assert.throws(
+    () => createResearchFile(researchPath, { goal: "g", criteria: "c", measureCommand: "## Notes" }),
+    /structural lines/,
+  );
+  // Refused input writes nothing.
+  assert.equal(fs.existsSync(researchPath), false);
+});
+
+test("parseResearchFile scopes status to the header region (status text in goal does not flip it)", () => {
+  const text = [
+    "# Research Loop",
+    "status: active",
+    "## Goal",
+    "watch",
+    "status: finished",
+    "end",
+    "## Criteria",
+    "c",
+    "## Measure command",
+    "",
+    "## Notes",
+    "",
+  ].join("\n");
+  const state = parseResearchFile(text);
+  assert.equal(state.status, "active"); // NOT flipped to finished
+  assert.equal(state.goal, "watch\nstatus: finished\nend"); // preserved as content
+  // serialize -> parse identity still holds for this shape
+  assert.deepEqual(parseResearchFile(serializeResearchFile(state)), state);
+});

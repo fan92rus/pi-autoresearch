@@ -39,7 +39,7 @@ status: active
 
 ## Wiring
 
-- `index.ts` статически импортирует `registerLoopTools` (tools.ts) и `registerFinishTool` (finish.ts).
+- `index.ts` — точка входа (`export default function(pi)`). Регистрация тулов подключается инкрементально: в инкременте #1 `index.ts` несёт entry + хук `before_agent_start` и НЕ импортирует `tools.ts`/`finish.ts` — этих модулей ещё нет, а import отсутствующего модуля уронил бы и `npm test` (ERR_MODULE_NOT_FOUND), и загрузку pi. Статические импорты `registerLoopTools` (tools.ts) и `registerFinishTool` (finish.ts) вместе с их вызовами добавляются в инкрементах #2/#3, когда модули существуют.
 - `before_agent_start`: если файл есть и `status != finished` → инжект `buildInjection(state, 16KB)`; при переполнении — карточка цели целиком + последние заметки, влезшие в бюджет.
 
 ## Протокол finish
@@ -55,7 +55,7 @@ status: active
 
 ## Удаления и package
 
-- Удалить: `extensions/pi-autoresearch/`, старые `tests/*.test.mjs` (test.env, стабы и redirect-loader оставить — нужны новым тестам), `skills/autoresearch-*`.
+- Удалить: `extensions/pi-autoresearch/`, старые `tests/*.test.mjs`, `tests/upstream-reference/` (activation.test.mjs импортирует удалённый `extensions/pi-autoresearch/index.ts`, а glob `tests/*.test.mjs` его не ловит — иначе файл выживает нерешаемым и `test:upstream` падает), `skills/autoresearch-*` (test.env, стабы и redirect-loader оставить — нужны новым тестам).
 - package.json: name `pi-research-loop`, новое описание; `pi.extensions: ["./extensions"]` без изменений.
 - README.md, CHANGELOG.md — переписать под новую модель.
 
@@ -63,3 +63,13 @@ status: active
 
 - Юнит: research-file (parse/serialize/статусы/архив/переполнение инжекта), tools (start/note все действия, отказы, архив при рестарте), finish (два вызова, measure, inert после finish), хук инжекта, no-git guard.
 - e2e smoke: загрузка extension через fake pi api, полный цикл start → note → finish ×2.
+
+## Open questions
+
+Открытые вопросы зафиксированы с proposed-разрешением и инкрементом, где закрываются (implementation detail намеренно не заморожен здесь).
+
+- **Q1 — Wiring index.ts против тулов (разрешён в этом плане).** design.md требовал статических импортов `registerLoopTools`/`registerFinishTool` в инкременте #1, но `tools.ts`/`finish.ts` создаются в #2/#3. Разрешение: инкремент #1 `index.ts` = entry + хук инжекта, без импортов несуществующих модулей; регистрация тулов добавляется в #2/#3. Закрывается: инкремент #1 (см. Wiring и tasks #1).
+- **Q2 — Harness-файлы, связанные с удалённым extension.** `tests/fake-pi.ts` (импортирует `extensions/pi-autoresearch/test-hooks.ts`), `tests/optimize-approve-helper.mjs`, `tests/check-parse.sh` ссылаются на удаляемый код (не `*.test.mjs`, на гейт `npm test` не влияют). Proposed: удалить в инкременте #1; новый fake-pi харнесс для e2e smoke — в инкременте #4 (возможно на базе `packages/pi-extension-testkit`). Закрывается: #1 (удаление) и #4 (новый харнесс).
+- **Q3 — Aux test-скрипты.** `test:core` (tests/observer.test.mjs), `test:ext` (smoke/pbt) и `test:upstream` (upstream-reference) ссылаются на удаляемые файлы. Proposed: удалить или ретаргетить в инкременте #1; основной скрипт `test` (glob `tests/*.test.mjs`) сохранить. Закрывается: #1.
+- **Q4 — Висячий `pi.skills`.** После удаления `skills/autoresearch-*` каталог `skills/` пустеет, а `pi.skills: ["./skills"]` остаётся. Acceptance пинит только `pi.extensions`. Proposed: оставить без изменений (минимальное вмешательство). Закрывается: #1.
+- **Q5 — Scope placeholder-теста.** Proposed: самодостаточный round-trip `research-file.ts` (create → append → setStatus → parse → serialize → archive → buildInjection) без зависимости от pi-стабов, чтобы гейт покрыл контрактный модуль. Закрывается: #1.

@@ -1,0 +1,274 @@
+/**
+ * research-file.ts — model of `.auto/research.md` for the pi-research-loop
+ * extension (openspec research-loop-rewrite, design.md "API research-file.ts").
+ *
+ * File format (invariant — expensive to change):
+ *
+ *   # Research Loop
+ *   status: active
+ *   ## Goal
+ *   <text>
+ *   ## Criteria
+ *   <text>
+ *   ## Measure command
+ *   <command or empty>
+ *   ## Notes
+ *   - [n1] (2026-12-23T23:30:00Z) hypothesis: <text>
+ *
+ * Notes: `- [nN] (ISO ts) kind: text`, kinds:
+ * hypothesis | finding | decision | question | result.
+ * Status (active | finish-pending | finished) lives in the file — it survives
+ * compaction and restart; there is no separate state file.
+ */
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+export const RESEARCH_STATUSES = ["active", "finish-pending", "finished"] as const;
+export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
+
+export const NOTE_KINDS = ["hypothesis", "finding", "decision", "question", "result"] as const;
+export type NoteKind = (typeof NOTE_KINDS)[number];
+
+export interface Note {
+  /** Note id: `n1`, `n2`, … (gaps are tolerated; the next id is max+1). */
+  id: string;
+  /** ISO 8601 timestamp. */
+  timestamp: string;
+  kind: NoteKind;
+  /** Single-line note text. */
+  text: string;
+}
+
+export interface ResearchState {
+  status: ResearchStatus;
+  goal: string;
+  criteria: string;
+  measureCommand: string;
+  notes: Note[];
+}
+
+const NOTE_LINE = /^- \[(n\d+)\] \(([^)]+)\) ([a-z]+): (.*)$/;
+
+function noteLine(note: Note): string {
+  return `- [${note.id}] (${note.timestamp}) ${note.kind}: ${note.text}`;
+}
+
+/**
+ * Lines the parser treats as structural markers: a section header (`## ...`)
+ * or a status line (`status: ...`). Card fields (goal/criteria/measureCommand)
+ * are written verbatim, so they must not contain such lines or the
+ * serialize -> parse round-trip stops being the identity. Mirrors the
+ * single-line guard appendNote applies to note text.
+ */
+const STRUCTURAL_LINE = /^(?:##|status:)/;
+
+function assertCardFieldSafe(field: string, name: string): void {
+  for (const line of field.split("\n")) {
+    if (STRUCTURAL_LINE.test(line)) {
+      throw new Error(
+        `research field '${name}' must not contain structural lines ('##' or 'status:'): ${JSON.stringify(line)}`,
+      );
+    }
+  }
+}
+
+/** Parse the research-file text into a state object. Throws on malformed input. */
+export function parseResearchFile(text: string): ResearchState {
+  const lines = text.split("\n");
+  if (lines[0]?.trim() !== "# Research Loop") {
+    throw new Error("research file: missing '# Research Loop' header");
+  }
+  let status: ResearchStatus | null = null;
+  let section: "goal" | "criteria" | "measure" | "notes" | null = null;
+  // The status line is structural only in the header region (before the first
+  // '## ' section header). Inside a section, 'status:'/'##' text is literal
+  // content, so goal/criteria/measure lines can never flip the status or
+  // re-route sections; the create-side guard also rejects such lines.
+  let inHeaderRegion = true;
+  const goal: string[] = [];
+  const criteria: string[] = [];
+  const measure: string[] = [];
+  const notes: Note[] = [];
+  for (const line of lines.slice(1)) {
+    const header = /^##\s+(.+)$/.exec(line);
+    if (header) {
+      inHeaderRegion = false;
+      const name = header[1].trim().toLowerCase();
+      if (name === "goal") section = "goal";
+      else if (name === "criteria") section = "criteria";
+      else if (name === "measure command") section = "measure";
+      else if (name === "notes") section = "notes";
+      else section = null; // unknown section (e.g. Final report) — ignored
+      continue;
+    }
+    if (inHeaderRegion) {
+      const statusMatch = /^status:\s*(\S+)\s*$/.exec(line);
+      if (statusMatch) {
+        const value = statusMatch[1] as ResearchStatus;
+        if (!(RESEARCH_STATUSES as readonly string[]).includes(value)) {
+          throw new Error(`research file: invalid status '${value}'`);
+        }
+        status = value;
+      }
+      continue; // any other header-region line is ignored
+    }
+    if (section === "goal") goal.push(line);
+    else if (section === "criteria") criteria.push(line);
+    else if (section === "measure") measure.push(line);
+    else if (section === "notes") {
+      if (line.trim() === "") continue;
+      const m = NOTE_LINE.exec(line);
+      if (!m) throw new Error(`research file: malformed note line: ${line}`);
+      const [, id, timestamp, kind, text] = m;
+      if (!(NOTE_KINDS as readonly string[]).includes(kind)) {
+        throw new Error(`research file: unknown note kind '${kind}'`);
+      }
+      notes.push({ id, timestamp, kind: kind as NoteKind, text });
+    }
+  }
+  if (status === null) throw new Error("research file: missing 'status:' line");
+  return {
+    status,
+    goal: goal.join("\n"),
+    criteria: criteria.join("\n"),
+    measureCommand: measure.join("\n"),
+    notes,
+  };
+}
+
+/** Serialize a state object back into the research-file text. */
+export function serializeResearchFile(state: ResearchState): string {
+  const lines: string[] = [
+    "# Research Loop",
+    `status: ${state.status}`,
+    "## Goal",
+    state.goal,
+    "## Criteria",
+    state.criteria,
+    "## Measure command",
+    state.measureCommand,
+    "## Notes",
+  ];
+  for (const note of state.notes) {
+    lines.push(noteLine(note));
+  }
+  return lines.join("\n") + "\n";
+}
+
+/** Create `.auto/research.md` with status active. Returns the created state. */
+export function createResearchFile(
+  researchPath: string,
+  input: { goal: string; criteria: string; measureCommand?: string },
+): ResearchState {
+  const measureCommand = input.measureCommand ?? "";
+  // Structural guard (mirrors appendNote): card fields must not contain lines
+  // the parser reads as section headers or a status line, so the
+  // serialize -> parse round-trip stays the identity.
+  assertCardFieldSafe(input.goal, "goal");
+  assertCardFieldSafe(input.criteria, "criteria");
+  assertCardFieldSafe(measureCommand, "measureCommand");
+  const state: ResearchState = {
+    status: "active",
+    goal: input.goal,
+    criteria: input.criteria,
+    measureCommand,
+    notes: [],
+  };
+  fs.mkdirSync(path.dirname(researchPath), { recursive: true });
+  fs.writeFileSync(researchPath, serializeResearchFile(state), "utf8");
+  return state;
+}
+
+/** Read and parse the research file; null when the file does not exist. */
+export function readResearchFile(researchPath: string): ResearchState | null {
+  if (!fs.existsSync(researchPath)) return null;
+  return parseResearchFile(fs.readFileSync(researchPath, "utf8"));
+}
+
+/** Append a note to an active research; returns the new note id. */
+export function appendNote(
+  researchPath: string,
+  input: { kind: NoteKind; text: string },
+): string {
+  const state = readResearchFile(researchPath);
+  if (!state) throw new Error(`research file not found: ${researchPath}`);
+  if (state.status === "finished") {
+    throw new Error("research is finished; notes are inert");
+  }
+  if (!(NOTE_KINDS as readonly string[]).includes(input.kind)) {
+    throw new Error(`unknown note kind '${input.kind}'`);
+  }
+  if (input.text.includes("\n")) {
+    throw new Error("note text must be a single line");
+  }
+  let maxId = 0;
+  for (const note of state.notes) {
+    const m = /^n(\d+)$/.exec(note.id);
+    if (m) maxId = Math.max(maxId, Number(m[1]));
+  }
+  const id = `n${maxId + 1}`;
+  state.notes.push({ id, timestamp: new Date().toISOString(), kind: input.kind, text: input.text });
+  fs.writeFileSync(researchPath, serializeResearchFile(state), "utf8");
+  return id;
+}
+
+/** Set the research status (validates the enum; refuses a missing file). */
+export function setStatus(researchPath: string, status: ResearchStatus): void {
+  if (!(RESEARCH_STATUSES as readonly string[]).includes(status)) {
+    throw new Error(`invalid status '${status}'`);
+  }
+  const state = readResearchFile(researchPath);
+  if (!state) throw new Error(`research file not found: ${researchPath}`);
+  state.status = status;
+  fs.writeFileSync(researchPath, serializeResearchFile(state), "utf8");
+}
+
+/** Move the research file into the archive dir; returns the archive path. */
+export function archiveResearchFile(researchPath: string, archiveDir: string): string {
+  if (!fs.existsSync(researchPath)) {
+    throw new Error(`research file not found: ${researchPath}`);
+  }
+  fs.mkdirSync(archiveDir, { recursive: true });
+  // Compact ISO stamp (no dashes/colons/dots/millis — Windows-safe, sortable).
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  let archivePath = path.join(archiveDir, `research-${stamp}.md`);
+  let counter = 1;
+  while (fs.existsSync(archivePath)) {
+    archivePath = path.join(archiveDir, `research-${stamp}-${counter}.md`);
+    counter += 1;
+  }
+  fs.renameSync(researchPath, archivePath);
+  return archivePath;
+}
+
+/**
+ * Build the per-turn injection: the goal card is always complete; the most
+ * recent notes are appended newest-first while they fit the byte budget.
+ */
+export function buildInjection(state: ResearchState, budgetBytes: number): string {
+  const card = [
+    "# Research Loop",
+    `status: ${state.status}`,
+    "## Goal",
+    state.goal,
+    "## Criteria",
+    state.criteria,
+    "## Measure command",
+    state.measureCommand,
+  ].join("\n");
+  let used = Buffer.byteLength(card, "utf8");
+  const selected: Note[] = [];
+  for (let i = state.notes.length - 1; i >= 0; i -= 1) {
+    const note = state.notes[i];
+    const headerCost = selected.length === 0 ? Buffer.byteLength("\n## Notes\n", "utf8") : 0;
+    const cost = headerCost + Buffer.byteLength(`${noteLine(note)}\n`, "utf8");
+    if (used + cost > budgetBytes) break;
+    selected.push(note);
+    used += cost;
+  }
+  let out = card;
+  if (selected.length > 0) {
+    out += "\n## Notes\n" + selected.reverse().map(noteLine).join("\n") + "\n";
+  }
+  return out;
+}
