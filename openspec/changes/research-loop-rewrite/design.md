@@ -7,7 +7,7 @@
   - `research-file.ts` — модель `.auto/research.md`: parse/serialize/append/setStatus/archive/buildInjection.
   - `tools.ts` — `research_start` и `note` (`registerLoopTools`).
   - `finish.ts` — `finish_research` (`registerFinishTool`): state machine двух вызовов.
-  - `measure.ts` — исполнение measure-команды с таймаутом (spawn/killTree из `bash-shell.ts`; git не вызывается).
+  - `measure.ts` — исполнение measure-команды с таймаутом (120с, own spawn + kill дерева процессов; `bash-shell.ts` удалён вместе со старым extension и НЕ существует — хелпер пишется внутри `measure.ts`; git не вызывается).
 - Состояние: `.auto/research.md`; архив `.auto/research-archive/`.
 
 ## Формат файла (инвариант — дорого менять)

@@ -45,6 +45,13 @@ export interface ResearchState {
   criteria: string;
   measureCommand: string;
   notes: Note[];
+  /**
+   * Measurement result recorded by the finish gate (rendered as the
+   * '## Measure result' section). Absent when no result was recorded; never
+   * empty when set (setMeasureResult guards). Structural lines are refused,
+   * so the serialize -> parse identity holds.
+   */
+  measureResult?: string;
 }
 
 const NOTE_LINE = /^- \[(n\d+)\] \(([^)]+)\) ([a-z]+): (.*)$/;
@@ -75,11 +82,14 @@ function assertCardFieldSafe(field: string, name: string): void {
 /** Parse the research-file text into a state object. Throws on malformed input. */
 export function parseResearchFile(text: string): ResearchState {
   const lines = text.split("\n");
+  // A trailing newline yields one empty final segment; drop it so section
+  // bodies (notably the last one, '## Measure result') round-trip exactly.
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
   if (lines[0]?.trim() !== "# Research Loop") {
     throw new Error("research file: missing '# Research Loop' header");
   }
   let status: ResearchStatus | null = null;
-  let section: "goal" | "criteria" | "measure" | "notes" | null = null;
+  let section: "goal" | "criteria" | "measure" | "notes" | "measure-result" | null = null;
   // The status line is structural only in the header region (before the first
   // '## ' section header). Inside a section, 'status:'/'##' text is literal
   // content, so goal/criteria/measure lines can never flip the status or
@@ -88,6 +98,7 @@ export function parseResearchFile(text: string): ResearchState {
   const goal: string[] = [];
   const criteria: string[] = [];
   const measure: string[] = [];
+  const measureResultLines: string[] = [];
   const notes: Note[] = [];
   for (const line of lines.slice(1)) {
     const header = /^##\s+(.+)$/.exec(line);
@@ -97,6 +108,7 @@ export function parseResearchFile(text: string): ResearchState {
       if (name === "goal") section = "goal";
       else if (name === "criteria") section = "criteria";
       else if (name === "measure command") section = "measure";
+      else if (name === "measure result") section = "measure-result";
       else if (name === "notes") section = "notes";
       else section = null; // unknown section (e.g. Final report) — ignored
       continue;
@@ -115,6 +127,7 @@ export function parseResearchFile(text: string): ResearchState {
     if (section === "goal") goal.push(line);
     else if (section === "criteria") criteria.push(line);
     else if (section === "measure") measure.push(line);
+    else if (section === "measure-result") measureResultLines.push(line);
     else if (section === "notes") {
       if (line.trim() === "") continue;
       const m = NOTE_LINE.exec(line);
@@ -127,13 +140,16 @@ export function parseResearchFile(text: string): ResearchState {
     }
   }
   if (status === null) throw new Error("research file: missing 'status:' line");
-  return {
+  const state: ResearchState = {
     status,
     goal: goal.join("\n"),
     criteria: criteria.join("\n"),
     measureCommand: measure.join("\n"),
     notes,
   };
+  const measureResult = measureResultLines.join("\n");
+  if (measureResult !== "") state.measureResult = measureResult;
+  return state;
 }
 
 /** Serialize a state object back into the research-file text. */
@@ -151,6 +167,9 @@ export function serializeResearchFile(state: ResearchState): string {
   ];
   for (const note of state.notes) {
     lines.push(noteLine(note));
+  }
+  if (state.measureResult !== undefined && state.measureResult !== "") {
+    lines.push("## Measure result", state.measureResult);
   }
   return lines.join("\n") + "\n";
 }
@@ -220,6 +239,24 @@ export function setStatus(researchPath: string, status: ResearchStatus): void {
   const state = readResearchFile(researchPath);
   if (!state) throw new Error(`research file not found: ${researchPath}`);
   state.status = status;
+  fs.writeFileSync(researchPath, serializeResearchFile(state), "utf8");
+}
+
+/**
+ * Record the measurement result for the finish gate (the '## Measure result'
+ * section). The result is part of the state, so it survives the
+ * read-modify-write cycles of appendNote and setStatus between the two
+ * finish_research calls. Structural lines are refused (they would re-route
+ * the parser); callers storing command output must neutralize such lines.
+ */
+export function setMeasureResult(researchPath: string, text: string): void {
+  if (text === "") {
+    throw new Error("measure result must not be empty");
+  }
+  assertCardFieldSafe(text, "measureResult");
+  const state = readResearchFile(researchPath);
+  if (!state) throw new Error(`research file not found: ${researchPath}`);
+  state.measureResult = text;
   fs.writeFileSync(researchPath, serializeResearchFile(state), "utf8");
 }
 

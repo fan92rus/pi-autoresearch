@@ -15,6 +15,7 @@ import {
   createResearchFile,
   appendNote,
   setStatus,
+  setMeasureResult,
   archiveResearchFile,
   buildInjection,
 } from "../extensions/pi-research-loop/research-file.ts";
@@ -24,7 +25,7 @@ function tmpProject() {
   return { dir, researchPath: path.join(dir, ".auto", "research.md") };
 }
 
-test("contract API: exactly the 8 design.md functions are exported", () => {
+test("contract API: the 8 design.md functions are exported", () => {
   const fns = {
     readResearchFile,
     parseResearchFile,
@@ -200,4 +201,50 @@ test("parseResearchFile scopes status to the header region (status text in goal 
   assert.equal(state.goal, "watch\nstatus: finished\nend"); // preserved as content
   // serialize -> parse identity still holds for this shape
   assert.deepEqual(parseResearchFile(serializeResearchFile(state)), state);
+});
+
+test("measureResult: setMeasureResult persists and round-trips through parse/serialize", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c", measureCommand: "npm run bench" });
+  setMeasureResult(researchPath, "exit 0\np99 = 180ms");
+  const raw = fs.readFileSync(researchPath, "utf8");
+  assert.ok(raw.includes("## Measure result"), "measure result section must be written");
+  const state = readResearchFile(researchPath);
+  assert.equal(state.measureResult, "exit 0\np99 = 180ms");
+  // I1: the measure-result persistence keeps the serialize -> parse identity.
+  assert.deepEqual(parseResearchFile(serializeResearchFile(state)), state);
+});
+
+test("measureResult survives appendNote and setStatus between the two finish calls", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  setMeasureResult(researchPath, "MEASURE-RESULT-BODY");
+  // The agent adds a note after the first finish call; the read-modify-write
+  // cycles of appendNote and setStatus must not drop the recorded result.
+  appendNote(researchPath, { kind: "finding", text: "note between calls" });
+  setStatus(researchPath, "finish-pending");
+  const state = readResearchFile(researchPath);
+  assert.equal(state.measureResult, "MEASURE-RESULT-BODY");
+  assert.equal(state.status, "finish-pending");
+  assert.equal(state.notes.length, 1);
+  assert.deepEqual(parseResearchFile(serializeResearchFile(state)), state);
+});
+
+test("measureResult guards: empty text, structural lines and missing file are refused", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  assert.throws(() => setMeasureResult(researchPath, ""), /empty/);
+  assert.throws(() => setMeasureResult(researchPath, "ok\n## Notes\nbad"), /structural lines/);
+  const missing = path.join(path.dirname(researchPath), "nope.md");
+  assert.throws(() => setMeasureResult(missing, "x"), /not found/);
+});
+
+test("buildInjection does not leak the measure result (goal card + notes only)", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "GOAL-CARD", criteria: "CRITERIA" });
+  setMeasureResult(researchPath, "SECRET-MEASURE-BODY");
+  const state = readResearchFile(researchPath);
+  const injected = buildInjection(state, 1024 * 1024);
+  assert.ok(injected.includes("GOAL-CARD"));
+  assert.ok(!injected.includes("SECRET-MEASURE-BODY"), "measure result is finish-gate material, not per-turn injection");
 });

@@ -88,6 +88,12 @@ While a research is active, its research file (goal card plus notes) MUST be inj
 - WHEN `finish_research` is called again
 - THEN the status becomes `finished` and a final report is appended
 
+#### Scenario: Research tools are inert after finish
+
+- GIVEN a research with `status: finished`
+- WHEN `note` or `finish_research` is called
+- THEN the call returns an error and the research file is unchanged
+
 #### Scenario: Finish outside active research errors
 
 - GIVEN no active research
@@ -112,7 +118,7 @@ The extension MUST NOT execute any git command at any point.
 
 ### Requirement: No autonomous execution
 
-The extension MUST NOT run experiment commands on its own. The only command it may execute is the registered measurement command during finish verification, with a timeout.
+The extension MUST NOT run experiment commands on its own. The only command it may execute is the registered measurement command during finish verification, with a 120-second timeout.
 
 #### Scenario: Start and note never spawn processes
 
@@ -124,4 +130,4 @@ The extension MUST NOT run experiment commands on its own. The only command it m
 
 - GIVEN an active research with a measure command
 - WHEN finish verification runs it
-- THEN the command is killed at the timeout and the partial result is recorded
+- THEN the command is killed at the 120-second timeout and the partial result is recorded
