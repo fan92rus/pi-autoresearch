@@ -3,8 +3,18 @@ import * as readline from "node:readline";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 
 const scenario = process.env.FAKE_RPC_SCENARIO ?? "success";
+
+// research-loop scenario (openspec install-extension-into-pi-rpc-behavior-test):
+// loads the REAL pi-research-loop extension against a minimal pi-API shim and
+// scripts a fixture-driven RPC session. It takes over the process; the legacy
+// scenarios below are not evaluated for this scenario.
+if (scenario === "research-loop") {
+  await runResearchLoopScenario();
+  process.exit(0);
+}
 const sha = scenario === "foreign-sha" ? "f".repeat(64) : (process.env.FAKE_RPC_SHA ?? "0".repeat(64));
 // Drift scenarios: the agent's own draft (written to .auto/research/<id>/brief.json) is what the dialog hashes.
 // transcription-drift: stage-2 draft differs from the operator brief; the adopted retry transcribes it verbatim.
@@ -85,4 +95,131 @@ function emitReport(error = false) {
   out({ type: "tool_execution_end", toolCallId: reportCallId, toolName: "research", result: { details: error ? { reason: "not_approved" } : {} }, isError: false });
   out({ type: "agent_settled" });
   input.close();
+}
+
+// ---------------------------------------------------------------------------
+// research-loop scenario: loads the REAL extension and scripts a fixture RPC
+// session. The child_process patch is installed BEFORE the extension import
+// (the proven spawn-guard pattern, plan invariant I5), so every spawn attempt
+// is recorded and reported through the session_report command.
+// ---------------------------------------------------------------------------
+async function runResearchLoopScenario() {
+  const fixturePath = process.env.FAKE_RPC_FIXTURE;
+  const cwd = process.env.FAKE_RPC_CWD;
+  const emit = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
+
+  let fixture;
+  try {
+    fixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
+  } catch (err) {
+    emit({ type: "host_error", message: `fixture load failed (${fixturePath}): ${err instanceof Error ? err.message : String(err)}` });
+    return;
+  }
+  const base = typeof fixture?.session?.baseSystemPrompt === "string" ? fixture.session.baseSystemPrompt : "BASE";
+
+  // --- child_process patch: installed BEFORE the extension import (I5) ---
+  const nodeRequire = createRequire(import.meta.url);
+  const cp = nodeRequire("node:child_process");
+  const spawnCalls = [];
+  const fakeChild = () => {
+    const { EventEmitter } = nodeRequire("node:events");
+    const child = new EventEmitter();
+    child.stdout = null; // measure.ts uses child.stdout?.on(...) — null-safe
+    child.stderr = null;
+    child.pid = 4242;
+    child.kill = () => {};
+    // Resolve the measure promise without spawning anything real.
+    process.nextTick(() => child.emit("close", 0));
+    return child;
+  };
+  cp.spawn = (command, args, options) => {
+    spawnCalls.push({ surface: "spawn", command: String(command), args: Array.isArray(args) ? args.slice() : undefined, options });
+    return fakeChild();
+  };
+  for (const name of ["spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"]) {
+    cp[name] = (...args) => {
+      spawnCalls.push({ surface: name, command: String(args[0]) });
+      throw new Error(`spawn guard: forbidden surface ${name}(${String(args[0])})`);
+    };
+  }
+  if (cp.promises && typeof cp.promises === "object") {
+    for (const name of ["spawn", "exec", "execFile"]) {
+      if (typeof cp.promises[name] === "function") {
+        cp.promises[name] = async (...args) => {
+          spawnCalls.push({ surface: `promises.${name}`, command: String(args[0]) });
+          throw new Error(`spawn guard: forbidden surface promises.${name}(${String(args[0])})`);
+        };
+      }
+    }
+  }
+
+  // --- import the REAL extension only after the patch is in place (I5) ---
+  const { default: researchLoop } = await import("../extensions/pi-research-loop/index.ts");
+  const handlers = [];
+  const tools = [];
+  const piShim = {
+    on: (name, handler) => handlers.push({ name, handler }),
+    registerTool: (def) => tools.push(def),
+  };
+  researchLoop(piShim);
+  const hook = handlers.find((h) => h.name === "before_agent_start");
+  const ctx = { cwd };
+
+  let turn = 0;
+  const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  input.on("line", (line) => {
+    let request;
+    try { request = JSON.parse(line); } catch { return; }
+    if (request.type === "abort") {
+      emit({ type: "abort_ack" });
+      input.close();
+      return;
+    }
+    if (request.type === "prompt") {
+      turn += 1;
+      emit({ type: "agent_start" });
+      void (async () => {
+        try {
+          let systemPrompt;
+          if (hook) {
+            const res = await hook.handler({ systemPrompt: base }, ctx);
+            systemPrompt = res?.systemPrompt;
+          }
+          emit({ type: "injection_observed", turn, injected: systemPrompt !== undefined, systemPrompt });
+          emit({ id: request.id, type: "response", command: "prompt", success: true, data: { disposition: "handled" } });
+          emit({ type: "agent_settled" });
+        } catch (err) {
+          emit({ type: "host_error", message: `prompt turn ${turn} failed: ${err instanceof Error ? err.message : String(err)}` });
+        }
+      })();
+      return;
+    }
+    if (request.type === "tool_call") {
+      const def = tools.find((t) => t.name === request.tool);
+      if (!def) {
+        emit({ id: request.id, type: "response", command: "tool_call", success: false, error: `unknown tool ${String(request.tool)}` });
+        return;
+      }
+      const callId = request.callId ?? request.id;
+      emit({ type: "tool_execution_start", toolCallId: callId, toolName: request.tool, args: request.args });
+      void (async () => {
+        let result;
+        try {
+          result = await def.execute(callId, request.args ?? {}, undefined, undefined, ctx);
+        } catch (err) {
+          result = { content: [{ type: "text", text: String(err instanceof Error ? err.message : err) }], isError: true };
+        }
+        emit({ type: "tool_execution_end", toolCallId: callId, toolName: request.tool, result, isError: result?.isError === true });
+        emit({ id: request.id, type: "response", command: "tool_call", success: true, data: { disposition: "handled" } });
+      })();
+      return;
+    }
+    if (request.type === "session_report") {
+      emit({ type: "spawn_report", spawns: spawnCalls });
+      return;
+    }
+  });
+
+  // Keep the process alive until the client closes stdin (end of session).
+  await new Promise((resolve) => input.on("close", resolve));
 }

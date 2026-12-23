@@ -1,0 +1,97 @@
+{
+  "scenario": "research-loop-rpc",
+  "description": "RPC behavior session for the pi-research-loop extension installed through project settings (.pi/settings.json). Payload-driven pattern adapted from the pi-agile RPC fixtures: pi-rpc-campaign-launch.json (scenario descriptor + payload records) and pi-rpc-taskflow-host.json (expected-result block); the content is adapted to the research loop.",
+  "adaptedFrom": [
+    "pi-agile tests/fixtures/pi-rpc-campaign-launch.json",
+    "pi-agile tests/fixtures/pi-rpc-taskflow-host.json"
+  ],
+  "session": {
+    "baseSystemPrompt": "You are a research agent. Follow the research loop.",
+    "measureCommand": "echo RPC-MEASURE-MARKER",
+    "steps": [
+      {
+        "kind": "tool",
+        "tool": "research_start",
+        "args": {
+          "goal": "Measure the RPC session behavior",
+          "criteria": "injection, notes and the finish gate observed over RPC",
+          "measure": "echo RPC-MEASURE-MARKER"
+        },
+        "expect": { "isError": false, "status": "active" }
+      },
+      {
+        "kind": "prompt",
+        "message": "Begin the research.",
+        "expect": { "injected": true, "contains": ["Measure the RPC session behavior"] }
+      },
+      {
+        "kind": "tool",
+        "tool": "note",
+        "args": { "action": "add", "kind": "finding", "text": "baseline RPC capture recorded" },
+        "expect": { "isError": false, "id": "n1", "kind": "finding" }
+      },
+      {
+        "kind": "prompt",
+        "message": "Record the next observation.",
+        "expect": {
+          "injected": true,
+          "contains": ["Measure the RPC session behavior", "baseline RPC capture recorded"]
+        }
+      },
+      {
+        "kind": "tool",
+        "tool": "note",
+        "args": { "action": "list" },
+        "expect": { "isError": false, "count": 1, "contains": ["n1"] }
+      },
+      {
+        "kind": "tool",
+        "tool": "note",
+        "args": { "action": "read", "id": "n1" },
+        "expect": { "isError": false, "contains": ["baseline RPC capture recorded"] }
+      },
+      {
+        "kind": "tool",
+        "tool": "note",
+        "args": { "action": "search", "query": "BASELINE" },
+        "expect": { "isError": false, "count": 1, "contains": ["baseline RPC capture recorded"] }
+      },
+      {
+        "kind": "tool",
+        "tool": "finish_research",
+        "args": {},
+        "expect": {
+          "isError": false,
+          "status": "finish-pending",
+          "contains": ["Finish verification", "Measure the RPC session behavior", "echo RPC-MEASURE-MARKER"]
+        }
+      },
+      {
+        "kind": "tool",
+        "tool": "finish_research",
+        "args": {},
+        "expect": { "isError": false, "status": "finished", "contains": ["## Final report", "double call"] }
+      },
+      {
+        "kind": "prompt",
+        "message": "Anything left?",
+        "expect": { "injected": false }
+      },
+      {
+        "kind": "tool",
+        "tool": "note",
+        "args": { "action": "add", "kind": "result", "text": "must be refused after finish" },
+        "expect": { "isError": true }
+      }
+    ]
+  },
+  "expectations": {
+    "injectionBudgetBytes": 16384,
+    "researchFileUnchangedByInertNote": true,
+    "spawnReport": {
+      "forbiddenCommandPattern": "\\bgit\\b",
+      "onlyCommand": "echo RPC-MEASURE-MARKER",
+      "count": 1
+    }
+  }
+}
