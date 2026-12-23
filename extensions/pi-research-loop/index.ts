@@ -2,22 +2,23 @@
  * pi-research-loop — Pi Extension entry (openspec research-loop-rewrite).
  *
  * Increment #1 shipped the entry plus the `before_agent_start` injection hook.
+ * Increment #2 wires the research_start/note tools (tools.ts).
  * Increment #3 wires the `finish_research` two-call gate (finish.ts).
- * `tools.ts` (research_start, note) lands in increment #2, so this module must
- * NOT import it until it exists — a missing-module import would break both
- * `npm test` and pi load (design.md "Wiring", open question Q1).
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { readResearchFile, buildInjection } from "./research-file.ts";
+import { registerLoopTools } from "./tools.ts";
 import { registerFinishTool } from "./finish.ts";
 
 /** Per-turn injection budget (design.md "Wiring"). */
 const INJECTION_BUDGET_BYTES = 16 * 1024;
 
 export default function researchLoopExtension(pi: ExtensionAPI): void {
+  // Increment #2: research_start + note tools (design.md "Wiring").
+  registerLoopTools(pi);
   // Increment #3: finish_research two-call gate (design.md "Wiring").
   registerFinishTool(pi);
 

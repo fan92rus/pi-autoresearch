@@ -1,0 +1,275 @@
+/**
+ * tools.ts — the research_start and note tools for the pi-research-loop
+ * extension (openspec research-loop-rewrite, design.md "Layout": tools.ts —
+ * research_start и note, registerLoopTools).
+ *
+ * research_start registers the goal, criteria and optional measure command
+ * and creates .auto/research.md (status active). A second start while the
+ * research is active or finish-pending is refused (file untouched); a start
+ * after finish archives the finished file under .auto/research-archive/
+ * before creating the new active file.
+ *
+ * note works the notes log: add / list / read / search.
+ *
+ * Invariants: all file mutations go through the research-file.ts contract
+ * API (I2 — this module never writes the research file directly); the path
+ * is path.join(ctx.cwd, ".auto", "research.md"), identical to the index.ts
+ * hook and finish.ts (I3); the tools are fs-only — no child processes (I7).
+ */
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "@sinclair/typebox";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import type { Note, ResearchState } from "./research-file.ts";
+import {
+  NOTE_KINDS,
+  appendNote,
+  archiveResearchFile,
+  createResearchFile,
+  readResearchFile,
+} from "./research-file.ts";
+
+/** Truncation width for the compact note list view (plan Q-b). */
+const LIST_TEXT_WIDTH = 80;
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function errorResult(
+  text: string,
+  details: Record<string, unknown> = {},
+): { content: [{ type: "text"; text: string }]; details: Record<string, unknown>; isError: true } {
+  return { content: [{ type: "text", text }], details, isError: true };
+}
+
+function textResult(text: string, details: Record<string, unknown> = {}) {
+  return { content: [{ type: "text", text }], details };
+}
+
+/** One note rendered as `n1 (timestamp) kind: text` (the stored line shape
+ *  without the leading '- ' bullet). */
+function notePrefix(note: Note): string {
+  return `${note.id} (${note.timestamp}) ${note.kind}`;
+}
+
+function noteLine(note: Note): string {
+  return `${notePrefix(note)}: ${note.text}`;
+}
+
+function truncate(text: string, width: number): string {
+  return text.length > width ? `${text.slice(0, width)}...` : text;
+}
+
+/** Register the research_start and note tools (names pinned by spec and README). */
+export function registerLoopTools(pi: ExtensionAPI): void {
+  pi.registerTool({
+    name: "research_start",
+    label: "Research start",
+    description:
+      "Start a research loop: register the goal, success criteria and an optional " +
+      "measurement command, and create .auto/research.md with status active. Refused " +
+      "while a research is active or finish-pending (the existing file is left " +
+      "untouched); after a finished research, the old file is archived under " +
+      ".auto/research-archive/ before the new active file is created.",
+    parameters: Type.Object({
+      goal: Type.String({ description: "The research goal." }),
+      criteria: Type.String({ description: "The success criteria." }),
+      measure: Type.Optional(
+        Type.String({ description: "Optional measurement command run at finish verification." }),
+      ),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx: { cwd: string }) {
+      try {
+        // I3: resolve the research file identically to the index.ts hook and finish.ts.
+        const researchPath = path.join(ctx.cwd, ".auto", "research.md");
+        const archiveDir = path.join(ctx.cwd, ".auto", "research-archive");
+
+        if (typeof params.goal !== "string" || typeof params.criteria !== "string") {
+          return errorResult("research_start requires goal and criteria strings.");
+        }
+        if (params.measure !== undefined && typeof params.measure !== "string") {
+          return errorResult("research_start measure must be a string when provided.");
+        }
+
+        let archivedFrom: string | undefined;
+        if (fs.existsSync(researchPath)) {
+          let state: ResearchState | null;
+          try {
+            state = readResearchFile(researchPath);
+          } catch (err) {
+            return errorResult(
+              `The existing research file is malformed and cannot be parsed: ${messageOf(err)}. ` +
+                "It was left untouched.",
+            );
+          }
+          if (!state) {
+            return errorResult(`No research file found at ${researchPath}.`);
+          }
+          if (state.status === "active" || state.status === "finish-pending") {
+            // Q-a: refuse while active OR finish-pending; the file is never touched.
+            return errorResult(
+              `A research is already ${state.status} (${researchPath}). research_start is ` +
+                "refused and the file is unchanged. Add notes with the note tool; close the " +
+                "research with finish_research, then start a new one.",
+              { status: state.status },
+            );
+          }
+          // status === "finished": archive the old file, then start fresh.
+          archivedFrom = archiveResearchFile(researchPath, archiveDir);
+        }
+
+        const created = createResearchFile(researchPath, {
+          goal: params.goal,
+          criteria: params.criteria,
+          measureCommand: params.measure,
+        });
+        const lines = [
+          "Research started.",
+          `Status: ${created.status}`,
+          `Goal: ${created.goal}`,
+          `Criteria: ${created.criteria}`,
+          `Measure command: ${created.measureCommand === "" ? "(none)" : created.measureCommand}`,
+          `File: ${researchPath}`,
+        ];
+        if (archivedFrom) {
+          lines.splice(1, 0, `Previous finished research archived: ${archivedFrom}`);
+        }
+        return textResult(lines.join("\n"), {
+          status: created.status,
+          researchPath,
+          ...(archivedFrom ? { archived: archivedFrom } : {}),
+        });
+      } catch (err) {
+        return errorResult(`research_start failed: ${messageOf(err)}`);
+      }
+    },
+  });
+
+  pi.registerTool({
+    name: "note",
+    label: "Note",
+    description:
+      "Work the notes log of the current research. Actions: add (append a note with " +
+      "kind and single-line text; the note gets an id and a timestamp), list (compact " +
+      "view: id, kind, timestamp, text truncated at 80 chars), read (one note by id, " +
+      "full text), search (case-insensitive substring over note text and kind; matching " +
+      "notes with ids and timestamps). Inert after the research is finished.",
+    parameters: Type.Object({
+      action: Type.String({ description: "One of: add, list, read, search." }),
+      kind: Type.Optional(
+        Type.String({ description: "Note kind for add: hypothesis, finding, decision, question, result." }),
+      ),
+      text: Type.Optional(Type.String({ description: "Note text (single line) for add." })),
+      id: Type.Optional(Type.String({ description: "Note id (e.g. n1) for read." })),
+      query: Type.Optional(
+        Type.String({ description: "Search query for search (case-insensitive substring)." }),
+      ),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx: { cwd: string }) {
+      try {
+        // I3: resolve the research file identically to the index.ts hook and finish.ts.
+        const researchPath = path.join(ctx.cwd, ".auto", "research.md");
+        if (!fs.existsSync(researchPath)) {
+          return errorResult(
+            `No active research: .auto/research.md not found in ${ctx.cwd}. Nothing was ` +
+              "created. Start one with research_start.",
+          );
+        }
+        let state: ResearchState;
+        try {
+          state = readResearchFile(researchPath);
+        } catch (err) {
+          return errorResult(`Research file is malformed and cannot be parsed: ${messageOf(err)}`);
+        }
+        if (!state) {
+          return errorResult(
+            `No active research: .auto/research.md not found in ${ctx.cwd}. Nothing was created.`,
+          );
+        }
+        if (state.status === "finished") {
+          // Spec "Research tools are inert after finish": error, file unchanged.
+          return errorResult(
+            "The research is finished; note is inert. The research file is unchanged.",
+            { status: "finished" },
+          );
+        }
+        switch (params.action) {
+          case "add": {
+            if (
+              typeof params.kind !== "string" ||
+              !(NOTE_KINDS as readonly string[]).includes(params.kind)
+            ) {
+              return errorResult(`note add requires kind: one of ${NOTE_KINDS.join(", ")}.`);
+            }
+            if (typeof params.text !== "string") {
+              return errorResult("note add requires text (single line).");
+            }
+            // appendNote owns the id/timestamp and the single-line + finished guards.
+            const id = appendNote(researchPath, { kind: params.kind, text: params.text });
+            // Re-read to report the stored timestamp (appendNote returns only the id).
+            const stored = readResearchFile(researchPath);
+            const note = stored?.notes.find((n) => n.id === id);
+            return textResult(
+              `Added note ${note ? noteLine(note) : id}.`,
+              { id, timestamp: note?.timestamp, kind: params.kind },
+            );
+          }
+          case "list": {
+            if (state.notes.length === 0) {
+              return textResult("No notes yet. Add one with note(action=add).", { count: 0 });
+            }
+            const lines = state.notes.map(
+              (n) => `${notePrefix(n)}: ${truncate(n.text, LIST_TEXT_WIDTH)}`,
+            );
+            return textResult(lines.join("\n"), { count: state.notes.length });
+          }
+          case "read": {
+            if (typeof params.id !== "string" || params.id === "") {
+              return errorResult(
+                "note read requires an id, e.g. n1. Use note(action=list) to see the ids.",
+              );
+            }
+            const note = state.notes.find((n) => n.id === params.id);
+            if (!note) {
+              return errorResult(
+                `Note '${params.id}' not found. Use note(action=list) to see the ids.`,
+              );
+            }
+            return textResult(noteLine(note), {
+              id: note.id,
+              timestamp: note.timestamp,
+              kind: note.kind,
+            });
+          }
+          case "search": {
+            if (typeof params.query !== "string") {
+              return errorResult("note search requires a query string.");
+            }
+            const query = params.query;
+            // Q-c: an empty query is an empty success; Q-b: case-insensitive
+            // substring over note text and kind.
+            if (query.trim() === "") {
+              return textResult("(no matches)", { count: 0, query });
+            }
+            const needle = query.toLowerCase();
+            const matches = state.notes.filter(
+              (n) => n.text.toLowerCase().includes(needle) || n.kind.toLowerCase().includes(needle),
+            );
+            if (matches.length === 0) {
+              return textResult("(no matches)", { count: 0, query });
+            }
+            return textResult(matches.map(noteLine).join("\n"), { count: matches.length, query });
+          }
+          default:
+            return errorResult(
+              `Unknown action '${String(params.action)}'. Expected one of: add, list, read, search.`,
+            );
+        }
+      } catch (err) {
+        return errorResult(`note failed: ${messageOf(err)}`);
+      }
+    },
+  });
+}
