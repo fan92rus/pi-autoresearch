@@ -160,6 +160,43 @@ test("injection budget: goal card stays complete, notes are dropped when over bu
   assert.ok(roomy.includes("xxxxx"));
 });
 
+test("injection budget partial fit: full goal card + latest notes, older dropped (AC2)", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, {
+    goal: "GOAL-CARD",
+    criteria: "CRITERIA",
+    measureCommand: "CMD",
+  });
+  appendNote(researchPath, { kind: "finding", text: "OLDEST-NOTE" });
+  appendNote(researchPath, { kind: "finding", text: "MIDDLE-NOTE" });
+  appendNote(researchPath, { kind: "finding", text: "LATEST-NOTE" });
+  const state = readResearchFile(researchPath);
+  // Budget arithmetic in the stored line shape (I4): card + the '\n## Notes\n'
+  // header + the two newest note lines fit; the oldest note does not.
+  const cardBytes = Buffer.byteLength(buildInjection(state, 0), "utf8");
+  const lineBytes = (n) =>
+    Buffer.byteLength(`- [${n.id}] (${n.timestamp}) ${n.kind}: ${n.text}\n`, "utf8");
+  const budget =
+    cardBytes +
+    Buffer.byteLength("\n## Notes\n", "utf8") +
+    lineBytes(state.notes[2]) +
+    lineBytes(state.notes[1]);
+  const injected = buildInjection(state, budget);
+  // The full goal card survives any oversize.
+  assert.ok(injected.includes("GOAL-CARD"));
+  assert.ok(injected.includes("CRITERIA"));
+  assert.ok(injected.includes("CMD"));
+  // The newest notes are kept ...
+  assert.ok(injected.includes("LATEST-NOTE"), "the latest note must be injected");
+  assert.ok(injected.includes("MIDDLE-NOTE"), "the middle note fits the budget and must be injected");
+  // ... while the older one is dropped (it stays reachable via note read).
+  assert.ok(!injected.includes("OLDEST-NOTE"), "the oldest note must not fit the budget");
+  // Kept notes stay in chronological order and the whole injection is within
+  // the byte budget.
+  assert.ok(injected.indexOf("MIDDLE-NOTE") < injected.indexOf("LATEST-NOTE"));
+  assert.ok(Buffer.byteLength(injected, "utf8") <= budget);
+});
+
 test("createResearchFile rejects card fields containing structural marker lines (round-trip guard)", () => {
   const { researchPath } = tmpProject();
   // A 'status:' line inside goal must be refused (it would flip the status).
