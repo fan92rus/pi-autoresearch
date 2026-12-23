@@ -1,9 +1,10 @@
 /**
- * Increment-3 wiring gate (openspec research-loop-rewrite, design.md "Wiring"):
- * index.ts is the pi entry (export default function) and registers the
- * before_agent_start injection hook. Increment #1 ships NO tool registration —
- * the successful import of index.ts (with tools.ts/finish.ts absent) is itself
- * the pin for the B1 resolution; tools land in increments #2/#3.
+ * Wiring gate (openspec research-loop-rewrite, design.md "Wiring"):
+ * index.ts is the pi entry (export default function), registers the
+ * before_agent_start injection hook and (increment #3) the finish_research
+ * tool. tools.ts (research_start, note) lands in increment #2 — the entry must
+ * not import it until it exists, and the success of this import chain is
+ * itself the pin for that boundary.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -17,7 +18,13 @@ const BUDGET_BYTES = 16 * 1024;
 
 function fakePi() {
   const handlers = [];
-  return { handlers, on: (name, handler) => handlers.push({ name, handler }) };
+  const tools = [];
+  return {
+    handlers,
+    tools,
+    on: (name, handler) => handlers.push({ name, handler }),
+    registerTool: (def) => tools.push(def),
+  };
 }
 
 function tmpProject() {
@@ -40,6 +47,14 @@ test("entry registers the before_agent_start hook", () => {
   const pi = fakePi();
   researchLoop(pi);
   assert.ok(pi.handlers.some((h) => h.name === "before_agent_start"));
+});
+
+test("entry registers the finish_research tool (increment #3)", () => {
+  const pi = fakePi();
+  researchLoop(pi);
+  const def = pi.tools.find((t) => t.name === "finish_research");
+  assert.ok(def, "finish_research must be registered");
+  assert.equal(typeof def.execute, "function");
 });
 
 test("hook injects the research card while active", async () => {

@@ -41,6 +41,8 @@ test("old tests and coupled harness files are removed", () => {
     "research-loop-scaffold.test.mjs",
     "research-file.test.mjs",
     "index-wiring.test.mjs",
+    "measure.test.mjs",
+    "finish.test.mjs",
   ]);
   const stray = fs
     .readdirSync(rel("tests"))
