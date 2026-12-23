@@ -197,6 +197,25 @@ test("injection budget partial fit: full goal card + latest notes, older dropped
   assert.ok(Buffer.byteLength(injected, "utf8") <= budget);
 });
 
+test("injection boundary: an oversized goal card is injected in full (card completeness wins over the budget)", () => {
+  // Adversarial edge (adversarial-review-finish-gate, axis 3): the budget
+  // bounds the NOTES selection; the goal card is the invariant floor and is
+  // injected in full even when it alone exceeds the budget. This documents
+  // the boundary — the spec requirement wording ('injection MUST stay within
+  // the budget' + 'card MUST always be complete') is unsatisfiable for a
+  // card > 16 KB; completeness is the chosen resolution (living-spec note).
+  const { researchPath } = tmpProject();
+  const hugeGoal = "G".repeat(20 * 1024);
+  createResearchFile(researchPath, { goal: hugeGoal, criteria: "c" });
+  const state = readResearchFile(researchPath);
+  const injected = buildInjection(state, 16 * 1024);
+  assert.ok(injected.includes(hugeGoal), "the full goal card must be injected");
+  assert.ok(
+    Buffer.byteLength(injected, "utf8") > 16 * 1024,
+    "documented boundary: a card larger than the budget is injected in full",
+  );
+});
+
 test("createResearchFile rejects card fields containing structural marker lines (round-trip guard)", () => {
   const { researchPath } = tmpProject();
   // A 'status:' line inside goal must be refused (it would flip the status).

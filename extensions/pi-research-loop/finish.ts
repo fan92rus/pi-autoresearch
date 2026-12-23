@@ -113,10 +113,16 @@ function buildVerificationPrompt(state: ResearchState, measureText: string | nul
 
 /** Call 2 return (and file section): the final report. */
 function buildFinalReport(state: ResearchState): string {
+  // Three truthful cases: a recorded result; a registered command whose
+  // result was never recorded (external flip / tamper boundary — the finish
+  // branch does not re-run it, so the report must not claim none exists);
+  // and no command at all.
   const measure =
     state.measureResult !== undefined && state.measureResult !== ""
       ? state.measureResult
-      : "No measure command registered.";
+      : state.measureCommand.trim() !== ""
+        ? "Measure command registered but no measurement result recorded."
+        : "No measure command registered.";
   return [
     "## Final report",
     "",
