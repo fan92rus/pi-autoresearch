@@ -46,6 +46,21 @@ test("the command is killed at the timeout and the partial result is recorded", 
   assert.equal(result.timedOut, true);
   assert.ok(result.stdout.includes("PARTIAL-MARK"), `partial stdout lost: ${JSON.stringify(result.stdout)}`);
   assert.ok(elapsed < 10_000, `kill did not fire promptly (elapsed ${elapsed}ms)`);
+  // The result must record the wall-clock duration of the timed-out run.
+  assert.ok(result.durationMs > 0, `duration not recorded on the timeout path: ${result.durationMs}`);
+});
+
+test("the capture cap bounds a chatty command (partial capture stays within the cap)", async () => {
+  // 300 KB of stdout (past the 256 KB per-stream cap), then sleep past the
+  // injected timeout. The capture must stop at the cap and flag truncation.
+  const command = `node -e "console.log('x'.repeat(300 * 1024)); setTimeout(function () {}, 60000)"`;
+  const result = await runMeasureCommand(command, { timeoutMs: 1000 });
+  assert.equal(result.timedOut, true);
+  assert.equal(result.stdoutTruncated, true, "a 300 KB stream must hit the 256 KB capture cap");
+  assert.ok(
+    Buffer.byteLength(result.stdout, "utf8") <= 256 * 1024,
+    `capture exceeded the cap: ${Buffer.byteLength(result.stdout, "utf8")} bytes`,
+  );
 });
 
 test("the kill reaps the whole process tree (descendants die with the command)", async () => {

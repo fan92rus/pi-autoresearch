@@ -17,6 +17,7 @@ import {
   createResearchFile,
   appendNote,
   readResearchFile,
+  setStatus,
 } from "../extensions/pi-research-loop/research-file.ts";
 
 function tmpProject() {
@@ -194,4 +195,89 @@ test("the second call never re-runs the measure command (side-effect counter)", 
     "call 2 must NOT re-run the measure command",
   );
   assert.equal(readResearchFile(researchPath).status, "finished");
+});
+
+// --- adversarial-review-finish-gate, axis 1: finish-state mutation ---
+
+test("malformed research file is refused and left byte-for-byte unchanged (R1 mutation resistance)", async () => {
+  const { dir, researchPath } = tmpProject();
+  // A note line that violates the note-line grammar (adversarial mutation).
+  const malformed = [
+    "# Research Loop",
+    "status: active",
+    "## Goal",
+    "g",
+    "## Criteria",
+    "c",
+    "## Measure command",
+    "",
+    "## Notes",
+    "- not-a-note-line",
+    "",
+  ].join("\n");
+  fs.mkdirSync(path.dirname(researchPath), { recursive: true });
+  fs.writeFileSync(researchPath, malformed, "utf8");
+  const before = fs.readFileSync(researchPath);
+  const result = await callFinish(dir);
+  assert.equal(result.isError, true, "a malformed research file must be refused");
+  assert.match(result.content[0].text, /malformed/i);
+  const after = fs.readFileSync(researchPath);
+  assert.deepEqual(before, after, "the malformed file must be left byte-for-byte unchanged");
+});
+
+test("externally flipped finish-pending finishes without spawning the measure (R1, OQ-a)", async () => {
+  const { dir, researchPath } = tmpProject();
+  const counter = path.join(dir, "measure-runs.txt");
+  const counterFwd = counter.replace(/\\/g, "/");
+  createResearchFile(researchPath, {
+    goal: "g",
+    criteria: "c",
+    measureCommand: `node -e "require('fs').appendFileSync('${counterFwd}', 'x')"`,
+  });
+  // External mutation: status flipped to finish-pending WITHOUT the measure
+  // having run (no measure result recorded). The state machine must still
+  // run the finish transition, and the finish branch must NOT spawn.
+  setStatus(researchPath, "finish-pending");
+  const result = await callFinish(dir);
+  assert.notEqual(result.isError, true, `the flip must be handled: ${JSON.stringify(result)}`);
+  assert.equal(readResearchFile(researchPath).status, "finished");
+  assert.ok(
+    fs.readFileSync(researchPath, "utf8").includes("## Final report"),
+    "the final report must be appended",
+  );
+  assert.equal(
+    fs.existsSync(counter),
+    false,
+    "the finish branch must not spawn the measure command",
+  );
+  // The report must not claim no command was registered when one IS registered.
+  const text = result.content[0].text;
+  assert.ok(
+    !/no measure command registered/i.test(text),
+    `misleading report text: ${text}`,
+  );
+  assert.match(text, /measure command registered but no measurement result/i);
+});
+
+test("injected measure result section is overwritten by the real measure (R1 mutation)", async () => {
+  const { dir, researchPath } = tmpProject();
+  createResearchFile(researchPath, {
+    goal: "g",
+    criteria: "c",
+    measureCommand: "echo REAL-MEASURE",
+  });
+  // External mutation: a fake '## Measure result' section is injected.
+  fs.appendFileSync(researchPath, "\n## Measure result\nSPOOFED-MEASURE\n", "utf8");
+  const call1 = await callFinish(dir);
+  assert.notEqual(call1.isError, true, `call 1 must survive the injection: ${JSON.stringify(call1)}`);
+  const state = readResearchFile(researchPath);
+  assert.ok(
+    state.measureResult.includes("REAL-MEASURE"),
+    "the real measure result must replace the injected one",
+  );
+  assert.ok(
+    !state.measureResult.includes("SPOOFED-MEASURE"),
+    "the injected measure result must not survive call 1",
+  );
+  assert.equal(state.status, "finish-pending");
 });
