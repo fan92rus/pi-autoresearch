@@ -46,6 +46,7 @@ test("old tests and coupled harness files are removed", () => {
     "tools.test.mjs",
     "e2e-research-loop.test.mjs",
     "spawn-guard.test.mjs",
+    "rpc-behavior.test.mjs",
   ]);
   const stray = fs
     .readdirSync(rel("tests"))
