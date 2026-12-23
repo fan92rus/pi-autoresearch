@@ -1,10 +1,10 @@
 /**
  * Wiring gate (openspec research-loop-rewrite, design.md "Wiring"):
  * index.ts is the pi entry (export default function), registers the
- * before_agent_start injection hook and (increment #3) the finish_research
- * tool. tools.ts (research_start, note) lands in increment #2 — the entry must
- * not import it until it exists, and the success of this import chain is
- * itself the pin for that boundary.
+ * before_agent_start injection hook, the research_start/note tools
+ * (increment #2, tools.ts) and the finish_research tool (increment #3,
+ * finish.ts). The success of this import chain is itself the pin for the
+ * module boundary.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -54,6 +54,22 @@ test("entry registers the finish_research tool (increment #3)", () => {
   researchLoop(pi);
   const def = pi.tools.find((t) => t.name === "finish_research");
   assert.ok(def, "finish_research must be registered");
+  assert.equal(typeof def.execute, "function");
+});
+
+test("entry registers the research_start tool (increment #2)", () => {
+  const pi = fakePi();
+  researchLoop(pi);
+  const def = pi.tools.find((t) => t.name === "research_start");
+  assert.ok(def, "research_start must be registered");
+  assert.equal(typeof def.execute, "function");
+});
+
+test("entry registers the note tool (increment #2)", () => {
+  const pi = fakePi();
+  researchLoop(pi);
+  const def = pi.tools.find((t) => t.name === "note");
+  assert.ok(def, "note must be registered");
   assert.equal(typeof def.execute, "function");
 });
 
