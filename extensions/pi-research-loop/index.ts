@@ -1,11 +1,17 @@
 /**
  * pi-research-loop — Pi Extension entry (openspec research-loop-rewrite).
  *
- * Increment #1 shipped the entry plus the `before_agent_start` injection hook.
- * Increment #2 wires the research_start/note tools (tools.ts).
- * Increment #3 wires the `finish_research` two-call gate (finish.ts).
+ * Tools: research_start / note (tools.ts), finish_research (finish.ts),
+ * /research onboarding command (command.ts).
+ *
+ * Reminder model (owner clarification, 2026-12-24): the goal reminder is NOT
+ * injected on every turn. It fires only when the agent goes idle: on
+ * agent_settled after a run that used no research-loop tool, a bounded
+ * follow-up nudge carries the goal card (autoresearch-style auto-resume with
+ * an anti-chat-loop cap). A run that used a loop tool counts as progress and
+ * resets the cap. The extension never runs git and never executes experiments.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -14,23 +20,74 @@ import { registerLoopTools } from "./tools.ts";
 import { registerFinishTool } from "./finish.ts";
 import { registerResearchCommand } from "./command.ts";
 
-/** Per-turn injection budget (design.md "Wiring"). */
+/** Goal-card budget for the idle nudge (design.md "Wiring"). */
 const INJECTION_BUDGET_BYTES = 16 * 1024;
 
+/** Tools whose use in a run counts as research progress (resets the nudge cap). */
+const LOOP_TOOLS = new Set(["research_start", "note", "finish_research"]);
+
+/** Consecutive idle settles before nudging stops (anti-chat-loop cap). */
+const MAX_IDLE_NUDGES = 3;
+
+type NudgeState = {
+  runUsedLoopTool: boolean;
+  idleNudges: number;
+  exhaustedNotified: boolean;
+};
+
+/** Per-session runtime state; ctx identity scopes it (no cross-session bleed). */
+const nudgeState = new WeakMap<ExtensionContext, NudgeState>();
+
+function stateFor(ctx: ExtensionContext): NudgeState {
+  let state = nudgeState.get(ctx);
+  if (!state) {
+    state = { runUsedLoopTool: false, idleNudges: 0, exhaustedNotified: false };
+    nudgeState.set(ctx, state);
+  }
+  return state;
+}
+
 export default function researchLoopExtension(pi: ExtensionAPI): void {
-  // Increment #2: research_start + note tools (design.md "Wiring").
   registerLoopTools(pi);
-  // Increment #3: finish_research two-call gate (design.md "Wiring").
   registerFinishTool(pi);
-  // Owner request: /research onboarding + kickoff command.
   registerResearchCommand(pi);
 
-  pi.on("before_agent_start", async (event, ctx) => {
+  pi.on("agent_start", async (_event, ctx) => {
+    stateFor(ctx).runUsedLoopTool = false;
+  });
+
+  pi.on("tool_execution_end", async (event, ctx) => {
+    if (LOOP_TOOLS.has(event.toolName)) stateFor(ctx).runUsedLoopTool = true;
+  });
+
+  pi.on("agent_settled", async (event, ctx) => {
+    if (event.aborted) return;
     const researchPath = path.join(ctx.cwd, ".auto", "research.md");
     if (!fs.existsSync(researchPath)) return;
     const state = readResearchFile(researchPath);
-    if (!state || state.status === "finished") return;
-    const injection = buildInjection(state, INJECTION_BUDGET_BYTES);
-    return { systemPrompt: `${event.systemPrompt ?? ""}\n\n${injection}` };
+    if (state === null || state.status === "finished") return;
+
+    const s = stateFor(ctx);
+    if (s.runUsedLoopTool) {
+      s.idleNudges = 0;
+      s.exhaustedNotified = false;
+      return;
+    }
+    if (s.idleNudges >= MAX_IDLE_NUDGES) {
+      if (!s.exhaustedNotified) {
+        s.exhaustedNotified = true;
+        ctx.ui.notify(
+          `Research still active but idle nudges exhausted (${MAX_IDLE_NUDGES}); continue manually or call finish_research.`,
+          "info",
+        );
+      }
+      return;
+    }
+    s.idleNudges += 1;
+    const card = buildInjection(state, INJECTION_BUDGET_BYTES);
+    pi.sendUserMessage(
+      `${card}\n\nIdle reminder: the research loop is still active (status: ${state.status}). Continue the loop (experiments with your own tools, then note(...)) or call finish_research to finish.`,
+      { deliverAs: "followUp" },
+    );
   });
 }

@@ -30,12 +30,17 @@ const BUDGET_BYTES = 16 * 1024;
 function fakePi() {
   const handlers = [];
   const tools = [];
+  const sent = [];
+  const notifies = [];
   return {
     handlers,
     tools,
+    sent,
+    notifies,
     on: (name, handler) => handlers.push({ name, handler }),
     registerTool: (def) => tools.push(def),
     registerCommand: () => {},
+    sendUserMessage: (msg, opts) => sent.push({ msg, opts }),
   };
 }
 
@@ -47,18 +52,26 @@ function setupCycle() {
   const dir = tmpProject();
   const pi = fakePi();
   researchLoop(pi);
-  const hook = pi.handlers.find((h) => h.name === "before_agent_start");
-  assert.ok(hook, "before_agent_start handler must be registered");
+  const call = (name, event) => {
+    const handler = pi.handlers.find((h) => h.name === name);
+    assert.ok(handler, `${name} handler must be registered`);
+    return handler.handler(event, ctx);
+  };
   const tool = (name) => {
     const def = pi.tools.find((t) => t.name === name);
     assert.ok(def, `the tool must be registered under the exact name ${name}`);
     return def;
   };
+  const ctx = { cwd: dir, ui: { notify: (msg, level) => pi.notifies.push({ msg, level }) } };
   return {
     dir,
-    ctx: { cwd: dir },
-    researchPath: path.join(dir, ".auto", "research.md"),
-    runHook: () => hook.handler({ systemPrompt: "BASE" }, { cwd: dir }),
+    ctx,
+    researchPath: path.join(dir, "", ".auto", "research.md"),
+    startRun: () => call("agent_start", {}),
+    useLoopTool: (toolName) => call("tool_execution_end", { toolName }),
+    settle: () => call("agent_settled", { aborted: false }),
+    sent: pi.sent,
+    notifies: pi.notifies,
     start: tool("research_start"),
     note: tool("note"),
     finish: tool("finish_research"),
@@ -76,8 +89,8 @@ test("entry registers the full tool surface (research_start, note, finish_resear
   }
 });
 
-test("e2e smoke: start -> note -> inject -> finish x2 -> no injection -> inert note", async () => {
-  const { dir, ctx, researchPath, runHook, start, note, finish } = setupCycle();
+test("e2e smoke: start -> note -> idle nudge -> finish x2 -> no nudge -> inert note", async () => {
+  const { dir, ctx, researchPath, startRun, useLoopTool, settle, sent, start, note, finish } = setupCycle();
 
   // 1. research_start creates the active research file (I3 path pinned).
   const startRes = await start.execute(
@@ -115,14 +128,21 @@ test("e2e smoke: start -> note -> inject -> finish x2 -> no injection -> inert n
   assert.equal(state.notes.length, 1);
   assert.equal(state.notes[0].text, "baseline captured on the reference branch");
 
-  // 3. The turn injection carries the goal card and the note, within budget.
-  const inject1 = await runHook();
-  assert.ok(inject1, "an active research must inject every turn");
-  assert.ok(inject1.systemPrompt.startsWith("BASE"));
-  const body1 = inject1.systemPrompt.slice("BASE\n\n".length);
-  assert.ok(body1.includes("Measure the export pipeline throughput"));
-  assert.ok(body1.includes("baseline captured on the reference branch"));
-  assert.ok(Buffer.byteLength(body1, "utf8") <= BUDGET_BYTES);
+  // 3. Reminder model: a progress run settles silently; a chat-only settle
+  //    nudges once with the goal card and the open note.
+  startRun();
+  useLoopTool("note");
+  await settle();
+  assert.equal(sent.length, 0, "a run that used a loop tool must not nudge");
+  startRun();
+  await settle();
+  assert.equal(sent.length, 1, "an idle settle must nudge once");
+  const nudge1 = sent[0].msg;
+  assert.equal(sent[0].opts.deliverAs, "followUp");
+  assert.ok(nudge1.includes("Measure the export pipeline throughput"));
+  assert.ok(nudge1.includes("baseline captured on the reference branch"));
+  assert.ok(nudge1.includes("Idle reminder"));
+  assert.ok(Buffer.byteLength(nudge1, "utf8") <= BUDGET_BYTES + 512);
 
   // 4. finish_research call 1: verification prompt, status finish-pending,
   //    measure result recorded (the spec scenario runs through the real entry).
@@ -153,9 +173,10 @@ test("e2e smoke: start -> note -> inject -> finish x2 -> no injection -> inert n
   const raw = fs.readFileSync(researchPath, "utf8");
   assert.ok(raw.includes("## Final report"), "the final report must be appended to the file");
 
-  // 6. After finish the hook injects nothing (spec: not injected when finished).
-  const inject2 = await runHook();
-  assert.equal(inject2, undefined, "a finished research must not inject");
+  // 6. After finish no nudge fires (spec: no nudge when finished).
+  startRun();
+  await settle();
+  assert.equal(sent.length, 1, "a finished research must not nudge");
 
   // 7. After finish the note tool is inert and the file is unchanged.
   const before = fs.readFileSync(researchPath);

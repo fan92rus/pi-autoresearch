@@ -14,7 +14,7 @@
         "tool": "research_start",
         "args": {
           "goal": "Measure the RPC session behavior",
-          "criteria": "injection, notes and the finish gate observed over RPC",
+          "criteria": "idle nudge, notes and the finish gate observed over RPC",
           "measure": "echo RPC-MEASURE-MARKER"
         },
         "expect": { "isError": false, "status": "active" }
@@ -22,7 +22,7 @@
       {
         "kind": "prompt",
         "message": "Begin the research.",
-        "expect": { "injected": true, "contains": ["Measure the RPC session behavior"] }
+        "expect": { "nudged": true, "contains": ["Measure the RPC session behavior"] }
       },
       {
         "kind": "tool",
@@ -34,7 +34,7 @@
         "kind": "prompt",
         "message": "Record the next observation.",
         "expect": {
-          "injected": true,
+          "nudged": true,
           "contains": ["Measure the RPC session behavior", "baseline RPC capture recorded"]
         }
       },
@@ -75,7 +75,7 @@
       {
         "kind": "prompt",
         "message": "Anything left?",
-        "expect": { "injected": false }
+        "expect": { "nudged": false }
       },
       {
         "kind": "tool",
@@ -86,7 +86,7 @@
     ]
   },
   "expectations": {
-    "injectionBudgetBytes": 16384,
+    "nudgeBudgetBytes": 16384,
     "researchFileUnchangedByInertNote": true,
     "spawnReport": {
       "forbiddenCommandPattern": "\\bgit\\b",

@@ -50,27 +50,33 @@ The extension MUST provide a `note` tool with actions `add`, `list`, `read` and 
 - WHEN `note(action=list)` is called
 - THEN every note is shown as id, kind, timestamp and truncated text
 
-### Requirement: Goal reminder injection
+### Requirement: Idle reminder nudge
 
-While a research is active, its research file (goal card plus notes) MUST be injected into the agent context on every turn.
+While a research is active, the goal reminder (goal card plus recent notes) MUST be delivered only when the agent goes idle: on `agent_settled` after a run that used no research-loop tool, the extension queues a follow-up message carrying the goal card and a continue-or-finish instruction. Nudging is progress-aware and capped; see the scenarios.
 
-#### Scenario: Injected while active
+#### Scenario: Idle settle nudges with the goal card
 
 - GIVEN an active research
-- WHEN a turn starts
-- THEN the research file content is present in the injected context
+- WHEN a run settles that used no research-loop tool
+- THEN a follow-up message is queued carrying the goal card and a continue-or-finish instruction
 
-#### Scenario: Not injected when finished
+#### Scenario: Progress run does not nudge
 
-- GIVEN a research with `status: finished`
-- WHEN a turn starts
-- THEN no research reminder is injected
+- GIVEN an active research
+- WHEN a run settles that used at least one research-loop tool
+- THEN no nudge is sent and the idle counter resets
 
-#### Scenario: Oversized file keeps the goal visible
+#### Scenario: Nudge cap stops nagging
 
-- GIVEN a research file larger than the injection budget
-- WHEN a turn starts
-- THEN the injected content contains the full goal card and the most recent notes, and older notes remain reachable via `note`
+- GIVEN an active research with three consecutive idle settles already nudged
+- WHEN another idle run settles
+- THEN no further nudge is sent and the owner is notified once that nudges are exhausted
+
+#### Scenario: No nudge when finished, absent or aborted
+
+- GIVEN a research that is finished, absent, or a run that was aborted
+- WHEN the agent settles
+- THEN no nudge is sent
 
 ### Requirement: Finish double-call gate
 

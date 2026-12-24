@@ -171,7 +171,7 @@ test("fixture-driven RPC session demonstrates the full behavior contract", async
   const fixture = loadFixture();
   const steps = fixture.session.steps;
   const base = fixture.session.baseSystemPrompt;
-  const budget = fixture.expectations.injectionBudgetBytes;
+  const budget = fixture.expectations.nudgeBudgetBytes;
   const dir = tmpProject();
   const researchPath = path.join(dir, ".auto", "research.md");
   const host = startHost(dir);
@@ -217,23 +217,20 @@ test("fixture-driven RPC session demonstrates the full behavior contract", async
       } else if (step.kind === "prompt") {
         turnSeq += 1;
         host.send({ id: `req-prompt-${turnSeq}`, type: "prompt", message: step.message });
-        const inj = await host.waitFor(
-          (r) => r.type === "injection_observed" && r.turn === turnSeq,
-          `injection_observed for turn ${turnSeq}`,
+        const nud = await host.waitFor(
+          (r) => r.type === "nudge_observed" && r.turn === turnSeq,
+          `nudge_observed for turn ${turnSeq}`,
         );
         const exp = step.expect ?? {};
-        assert.equal(inj.injected, exp.injected === true, `turn ${turnSeq}: injected flag`);
-        if (exp.injected === true) {
-          const sys = inj.systemPrompt;
-          assert.equal(typeof sys, "string", `turn ${turnSeq}: injection systemPrompt must be a string`);
-          assert.ok(sys.startsWith(`${base}\n\n`), `turn ${turnSeq}: injection must append to the base system prompt`);
-          const body = sys.slice(base.length + 2);
+        assert.equal(nud.nudged, exp.nudged === true, `turn ${turnSeq}: nudged flag`);
+        if (exp.nudged === true) {
+          assert.equal(typeof nud.message, "string", `turn ${turnSeq}: nudge message must be a string`);
           for (const needle of exp.contains ?? []) {
-            assert.ok(body.includes(needle), `turn ${turnSeq}: injection must contain ${JSON.stringify(needle)}`);
+            assert.ok(nud.message.includes(needle), `turn ${turnSeq}: nudge must contain ${JSON.stringify(needle)}`);
           }
           assert.ok(
-            Buffer.byteLength(body, "utf8") <= budget,
-            `turn ${turnSeq}: injection body must fit the ${budget}-byte budget`,
+            Buffer.byteLength(nud.message, "utf8") <= budget + 512,
+            `turn ${turnSeq}: nudge must stay near the ${budget}-byte budget`,
           );
         }
       } else {

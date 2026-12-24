@@ -1,10 +1,13 @@
 /**
  * Wiring gate (openspec research-loop-rewrite, design.md "Wiring"):
- * index.ts is the pi entry (export default function), registers the
- * before_agent_start injection hook, the research_start/note tools
- * (increment #2, tools.ts) and the finish_research tool (increment #3,
- * finish.ts). The success of this import chain is itself the pin for the
- * module boundary.
+ * index.ts is the pi entry (export default function), registers the idle
+ * reminder nudge (agent_start / tool_execution_end / agent_settled), the
+ * research_start/note tools (tools.ts) and the finish_research tool (finish.ts).
+ * The success of this import chain is itself the pin for the module boundary.
+ *
+ * Reminder model (owner clarification 2026-12-24): no per-turn injection; the
+ * goal reminder fires only on agent_settled after a run that used no
+ * research-loop tool, capped at 3 consecutive idle settles.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -19,12 +22,17 @@ const BUDGET_BYTES = 16 * 1024;
 function fakePi() {
   const handlers = [];
   const tools = [];
+  const sent = [];
+  const notifies = [];
   return {
     handlers,
     tools,
+    sent,
+    notifies,
     on: (name, handler) => handlers.push({ name, handler }),
     registerTool: (def) => tools.push(def),
     registerCommand: () => {},
+    sendUserMessage: (msg, opts) => sent.push({ msg, opts }),
   };
 }
 
@@ -32,22 +40,39 @@ function tmpProject() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "research-wiring-"));
 }
 
-async function runHook(cwd) {
-  const pi = fakePi();
-  researchLoop(pi);
-  const hook = pi.handlers.find((h) => h.name === "before_agent_start");
-  assert.ok(hook, "before_agent_start handler must be registered");
-  return hook.handler({ systemPrompt: "BASE" }, { cwd });
+function makeCtx(cwd, notifies) {
+  return { cwd, ui: { notify: (msg, level) => notifies.push({ msg, level }) } };
+}
+
+function call(pi, name, event, ctx) {
+  const handler = pi.handlers.find((h) => h.name === name);
+  assert.ok(handler, `${name} handler must be registered`);
+  return handler.handler(event, ctx);
+}
+
+function startResearch(cwd, overrides = {}) {
+  createResearchFile(path.join(cwd, ".auto", "research.md"), {
+    goal: "Reduce p99 latency",
+    criteria: "p99 < 200ms",
+    measureCommand: "npm run bench",
+    ...overrides,
+  });
 }
 
 test("index.ts exports a default function (pi entry)", () => {
   assert.equal(typeof researchLoop, "function");
 });
 
-test("entry registers the before_agent_start hook", () => {
+test("entry registers the idle-nudge handlers and no per-turn injection hook", () => {
   const pi = fakePi();
   researchLoop(pi);
-  assert.ok(pi.handlers.some((h) => h.name === "before_agent_start"));
+  for (const name of ["agent_start", "tool_execution_end", "agent_settled"]) {
+    assert.ok(pi.handlers.some((h) => h.name === name), `${name} handler must be registered`);
+  }
+  assert.ok(
+    !pi.handlers.some((h) => h.name === "before_agent_start"),
+    "per-turn injection hook must be gone (owner clarification 2026-12-24)",
+  );
 });
 
 test("entry registers the finish_research tool (increment #3)", () => {
@@ -74,47 +99,98 @@ test("entry registers the note tool (increment #2)", () => {
   assert.equal(typeof def.execute, "function");
 });
 
-test("hook injects the research card while active", async () => {
+test("idle settle nudges with the goal card", async () => {
   const cwd = tmpProject();
-  createResearchFile(path.join(cwd, ".auto", "research.md"), {
-    goal: "Reduce p99 latency",
-    criteria: "p99 < 200ms",
-    measureCommand: "npm run bench",
-  });
-  const result = await runHook(cwd);
-  assert.ok(result, "active research must inject");
-  assert.equal(typeof result.systemPrompt, "string");
-  assert.ok(result.systemPrompt.startsWith("BASE"));
-  assert.ok(result.systemPrompt.includes("Reduce p99 latency"));
-  assert.ok(result.systemPrompt.includes("p99 < 200ms"));
+  startResearch(cwd);
+  const pi = fakePi();
+  researchLoop(pi);
+  const ctx = makeCtx(cwd, pi.notifies);
+  await call(pi, "agent_start", {}, ctx);
+  await call(pi, "agent_settled", { aborted: false }, ctx);
+  assert.equal(pi.sent.length, 1, "an idle settle must nudge once");
+  const { msg, opts } = pi.sent[0];
+  assert.ok(msg.includes("Reduce p99 latency"));
+  assert.ok(msg.includes("p99 < 200ms"));
+  assert.ok(msg.includes("Idle reminder"));
+  assert.equal(opts.deliverAs, "followUp");
+  assert.ok(Buffer.byteLength(msg, "utf8") <= BUDGET_BYTES + 512, "nudge must stay near the budget");
+  assert.equal(pi.notifies.length, 0);
 });
 
-test("hook skips injection when there is no research file", async () => {
-  const result = await runHook(tmpProject());
-  assert.equal(result, undefined);
+test("no nudge when there is no research file", async () => {
+  const cwd = tmpProject();
+  const pi = fakePi();
+  researchLoop(pi);
+  const ctx = makeCtx(cwd, pi.notifies);
+  await call(pi, "agent_start", {}, ctx);
+  await call(pi, "agent_settled", { aborted: false }, ctx);
+  assert.equal(pi.sent.length, 0);
 });
 
-test("hook skips injection when the research is finished", async () => {
+test("no nudge when the research is finished", async () => {
   const cwd = tmpProject();
   const researchPath = path.join(cwd, ".auto", "research.md");
-  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  startResearch(cwd);
   setStatus(researchPath, "finished");
-  const result = await runHook(cwd);
-  assert.equal(result, undefined);
+  const pi = fakePi();
+  researchLoop(pi);
+  const ctx = makeCtx(cwd, pi.notifies);
+  await call(pi, "agent_start", {}, ctx);
+  await call(pi, "agent_settled", { aborted: false }, ctx);
+  assert.equal(pi.sent.length, 0);
 });
 
-test("hook injection respects the 16KB budget (goal card stays, oversized note dropped)", async () => {
+test("no nudge on an aborted settle", async () => {
   const cwd = tmpProject();
-  const researchPath = path.join(cwd, ".auto", "research.md");
-  createResearchFile(researchPath, { goal: "GOAL-CARD", criteria: "CRITERIA" });
-  // A single note far larger than the budget: buildInjection must drop it,
-  // keeping the goal card complete.
-  const { appendNote } = await import("../extensions/pi-research-loop/research-file.ts");
-  appendNote(researchPath, { kind: "finding", text: "NEEDLE".repeat(4000) });
-  const result = await runHook(cwd);
-  assert.ok(result);
-  const injected = result.systemPrompt.slice("BASE\n\n".length);
-  assert.ok(Buffer.byteLength(injected, "utf8") <= BUDGET_BYTES);
-  assert.ok(injected.includes("GOAL-CARD"));
-  assert.ok(!injected.includes("NEEDLE"), "oversized note must not be injected");
+  startResearch(cwd);
+  const pi = fakePi();
+  researchLoop(pi);
+  const ctx = makeCtx(cwd, pi.notifies);
+  await call(pi, "agent_start", {}, ctx);
+  await call(pi, "agent_settled", { aborted: true }, ctx);
+  assert.equal(pi.sent.length, 0);
+});
+
+test("a run that used a loop tool does not nudge", async () => {
+  const cwd = tmpProject();
+  startResearch(cwd);
+  const pi = fakePi();
+  researchLoop(pi);
+  const ctx = makeCtx(cwd, pi.notifies);
+  await call(pi, "agent_start", {}, ctx);
+  await call(pi, "tool_execution_end", { toolName: "note" }, ctx);
+  await call(pi, "agent_settled", { aborted: false }, ctx);
+  assert.equal(pi.sent.length, 0, "progress run must not nudge");
+});
+
+test("nudge cap: three idle nudges then a one-time owner notice", async () => {
+  const cwd = tmpProject();
+  startResearch(cwd);
+  const pi = fakePi();
+  researchLoop(pi);
+  const ctx = makeCtx(cwd, pi.notifies);
+  for (let i = 0; i < 4; i += 1) {
+    await call(pi, "agent_start", {}, ctx);
+    await call(pi, "agent_settled", { aborted: false }, ctx);
+  }
+  assert.equal(pi.sent.length, 3, "consecutive idle nudges are capped at 3");
+  assert.equal(pi.notifies.length, 1, "the cap must notify the owner once");
+  assert.match(pi.notifies[0].msg, /exhausted/i);
+});
+
+test("progress resets the nudge cap", async () => {
+  const cwd = tmpProject();
+  startResearch(cwd);
+  const pi = fakePi();
+  researchLoop(pi);
+  const ctx = makeCtx(cwd, pi.notifies);
+  await call(pi, "agent_start", {}, ctx);
+  await call(pi, "agent_settled", { aborted: false }, ctx);
+  await call(pi, "agent_start", {}, ctx);
+  await call(pi, "tool_execution_end", { toolName: "note" }, ctx);
+  await call(pi, "agent_settled", { aborted: false }, ctx);
+  await call(pi, "agent_start", {}, ctx);
+  await call(pi, "agent_settled", { aborted: false }, ctx);
+  assert.equal(pi.sent.length, 2, "progress between idles resets the counter");
+  assert.equal(pi.notifies.length, 0);
 });

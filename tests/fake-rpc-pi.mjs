@@ -157,14 +157,16 @@ async function runResearchLoopScenario() {
   const { default: researchLoop } = await import("../extensions/pi-research-loop/index.ts");
   const handlers = [];
   const tools = [];
+  const sent = [];
+  const notifies = [];
   const piShim = {
     on: (name, handler) => handlers.push({ name, handler }),
     registerTool: (def) => tools.push(def),
     registerCommand: () => {},
+    sendUserMessage: (msg, opts) => sent.push({ msg, opts }),
   };
   researchLoop(piShim);
-  const hook = handlers.find((h) => h.name === "before_agent_start");
-  const ctx = { cwd };
+  const ctx = { cwd, ui: { notify: (msg, level) => notifies.push({ msg, level }) } };
 
   let turn = 0;
   const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -181,14 +183,14 @@ async function runResearchLoopScenario() {
       emit({ type: "agent_start" });
       void (async () => {
         try {
-          let systemPrompt;
-          if (hook) {
-            const res = await hook.handler({ systemPrompt: base }, ctx);
-            systemPrompt = res?.systemPrompt;
-          }
-          emit({ type: "injection_observed", turn, injected: systemPrompt !== undefined, systemPrompt });
+          const startHandler = handlers.find((h) => h.name === "agent_start");
+          if (startHandler) await startHandler.handler({}, ctx);
+          const sentBefore = sent.length;
           emit({ id: request.id, type: "response", command: "prompt", success: true, data: { disposition: "handled" } });
-          emit({ type: "agent_settled" });
+          const settleHandler = handlers.find((h) => h.name === "agent_settled");
+          if (settleHandler) await settleHandler.handler({ aborted: false }, ctx);
+          const nudged = sent.slice(sentBefore);
+          emit({ type: "nudge_observed", turn, nudged: nudged.length > 0, message: nudged[0]?.msg ?? null });
         } catch (err) {
           emit({ type: "host_error", message: `prompt turn ${turn} failed: ${err instanceof Error ? err.message : String(err)}` });
         }
@@ -211,6 +213,8 @@ async function runResearchLoopScenario() {
           result = { content: [{ type: "text", text: String(err instanceof Error ? err.message : err) }], isError: true };
         }
         emit({ type: "tool_execution_end", toolCallId: callId, toolName: request.tool, result, isError: result?.isError === true });
+        const toolEndHandler = handlers.find((h) => h.name === "tool_execution_end");
+        if (toolEndHandler) await toolEndHandler.handler({ toolName: request.tool }, ctx);
         emit({ id: request.id, type: "response", command: "tool_call", success: true, data: { disposition: "handled" } });
       })();
       return;

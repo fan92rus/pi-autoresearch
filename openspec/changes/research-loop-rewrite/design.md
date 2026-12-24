@@ -3,7 +3,7 @@
 ## Layout
 
 - `extensions/pi-research-loop/` — новый extension:
-  - `index.ts` — регистрация трёх тулов и хук `before_agent_start` (инжект напоминания о цели).
+  - `index.ts` — регистрация трёх тулов и idle-nudge (`agent_settled` + трекинг loop-тулов); per-turn инжект убран по уточнению владельца 2026-12-24 (напоминание только когда агент в idle, капы как в autoresearch auto-resume).
   - `research-file.ts` — модель `.auto/research.md`: parse/serialize/append/setStatus/archive/buildInjection.
   - `tools.ts` — `research_start` и `note` (`registerLoopTools`).
   - `finish.ts` — `finish_research` (`registerFinishTool`): state machine двух вызовов.
@@ -40,7 +40,7 @@ status: active
 ## Wiring
 
 - `index.ts` — точка входа (`export default function(pi)`). Регистрация тулов подключается инкрементально: в инкременте #1 `index.ts` несёт entry + хук `before_agent_start` и НЕ импортирует `tools.ts`/`finish.ts` — этих модулей ещё нет, а import отсутствующего модуля уронил бы и `npm test` (ERR_MODULE_NOT_FOUND), и загрузку pi. Статические импорты `registerLoopTools` (tools.ts) и `registerFinishTool` (finish.ts) вместе с их вызовами добавляются в инкрементах #2/#3, когда модули существуют.
-- `before_agent_start`: если файл есть и `status != finished` → инжект `buildInjection(state, 16KB)`; при переполнении — карточка цели целиком + последние заметки, влезшие в бюджет.
+- `agent_settled`: если файл есть, `status != finished`, run не aborted и в run не использован ни один loop-тул (`research_start`/`note`/`finish_research`) → follow-up nudge с `buildInjection(state, 16KB)` + instructions continue-or-finish; капы: 3 consecutive idle settles, затем одноразовый notify владельцу; любой loop-тул в run сбрасывает капы.
 
 ## Протокол finish
 
