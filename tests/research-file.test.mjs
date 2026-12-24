@@ -18,6 +18,7 @@ import {
   setMeasureResult,
   archiveResearchFile,
   buildInjection,
+  refineResearchFile,
 } from "../extensions/pi-research-loop/research-file.ts";
 
 function tmpProject() {
@@ -25,7 +26,7 @@ function tmpProject() {
   return { dir, researchPath: path.join(dir, ".auto", "research.md") };
 }
 
-test("contract API: the 8 design.md functions are exported", () => {
+test("contract API: the design.md functions are exported", () => {
   const fns = {
     readResearchFile,
     parseResearchFile,
@@ -35,8 +36,9 @@ test("contract API: the 8 design.md functions are exported", () => {
     setStatus,
     archiveResearchFile,
     buildInjection,
+    refineResearchFile,
   };
-  assert.equal(Object.keys(fns).length, 8);
+  assert.equal(Object.keys(fns).length, 9);
   for (const [name, fn] of Object.entries(fns)) {
     assert.equal(typeof fn, "function", `${name} must be a function`);
   }
@@ -303,4 +305,42 @@ test("buildInjection does not leak the measure result (goal card + notes only)",
   const injected = buildInjection(state, 1024 * 1024);
   assert.ok(injected.includes("GOAL-CARD"));
   assert.ok(!injected.includes("SECRET-MEASURE-BODY"), "measure result is finish-gate material, not per-turn injection");
+});
+
+test("refineResearchFile updates fields and appends a decision audit note", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g0", criteria: "c0" });
+  appendNote(researchPath, { kind: "finding", text: "keep" });
+  const { noteId } = refineResearchFile(researchPath, { goal: "g1", measureCommand: "npm run bench" });
+  const state = readResearchFile(researchPath);
+  assert.equal(state.goal, "g1");
+  assert.equal(state.criteria, "c0", "untouched fields stay");
+  assert.equal(state.measureCommand, "npm run bench");
+  assert.equal(state.notes.length, 2);
+  const audit = state.notes[1];
+  assert.equal(audit.kind, "decision");
+  assert.equal(audit.id, noteId);
+  assert.match(audit.text, /goal formulation refined/);
+});
+
+test("refineResearchFile guards: no-change, finish-pending, finished, missing file", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  assert.throws(() => refineResearchFile(researchPath, { goal: "g" }), /unchanged/);
+  assert.throws(() => refineResearchFile(researchPath, {}), /unchanged/);
+  setStatus(researchPath, "finish-pending");
+  assert.throws(() => refineResearchFile(researchPath, { goal: "g2" }), /finish-pending/);
+  setStatus(researchPath, "finished");
+  assert.throws(() => refineResearchFile(researchPath, { goal: "g3" }), /finished/);
+  const missing = path.join(path.dirname(researchPath), "nope.md");
+  assert.throws(() => refineResearchFile(missing, { goal: "g" }), /not found/);
+});
+
+test("goal card carries the startup protocol", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "GOAL-CARD", criteria: "CRITERIA" });
+  const card = buildInjection(readResearchFile(researchPath), 1024 * 1024);
+  assert.ok(card.includes("Startup protocol"));
+  assert.ok(card.includes("Restate the goal"));
+  assert.ok(card.includes("ONE batch"));
 });

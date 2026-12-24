@@ -231,6 +231,53 @@ export function appendNote(
   return id;
 }
 
+/**
+ * Refine the goal formulation of an ACTIVE research (startup protocol): update
+ * the provided card fields and append a decision audit note so the formulation
+ * evolution stays visible at the finish gate. finish-pending/finished refuse.
+ */
+export function refineResearchFile(
+  researchPath: string,
+  input: { goal?: string; criteria?: string; measureCommand?: string },
+): { state: ResearchState; noteId: string } {
+  const state = readResearchFile(researchPath);
+  if (!state) throw new Error(`research file not found: ${researchPath}`);
+  if (state.status !== "active") {
+    throw new Error(
+      `cannot refine a ${state.status} research; only an active research accepts refinements`,
+    );
+  }
+  const changes: string[] = [];
+  if (input.goal !== undefined && input.goal !== state.goal) {
+    assertCardFieldSafe(input.goal, "goal");
+    changes.push(`goal: ${JSON.stringify(state.goal)} -> ${JSON.stringify(input.goal)}`);
+    state.goal = input.goal;
+  }
+  if (input.criteria !== undefined && input.criteria !== state.criteria) {
+    assertCardFieldSafe(input.criteria, "criteria");
+    changes.push(
+      `criteria: ${JSON.stringify(state.criteria)} -> ${JSON.stringify(input.criteria)}`,
+    );
+    state.criteria = input.criteria;
+  }
+  if (input.measureCommand !== undefined && input.measureCommand !== state.measureCommand) {
+    assertCardFieldSafe(input.measureCommand, "measureCommand");
+    changes.push(
+      `measure: ${JSON.stringify(state.measureCommand)} -> ${JSON.stringify(input.measureCommand)}`,
+    );
+    state.measureCommand = input.measureCommand;
+  }
+  if (changes.length === 0) {
+    throw new Error("nothing to refine: every provided field is unchanged");
+  }
+  fs.writeFileSync(researchPath, serializeResearchFile(state), "utf8");
+  const noteId = appendNote(researchPath, {
+    kind: "decision",
+    text: `goal formulation refined (${changes.join("; ").replace(/\n/g, " ")})`,
+  });
+  return { state, noteId };
+}
+
 /** Set the research status (validates the enum; refuses a missing file). */
 export function setStatus(researchPath: string, status: ResearchStatus): void {
   if (!(RESEARCH_STATUSES as readonly string[]).includes(status)) {
@@ -292,6 +339,11 @@ export function buildInjection(state: ResearchState, budgetBytes: number): strin
     state.criteria,
     "## Measure command",
     state.measureCommand,
+    "## Startup protocol (first turn)",
+    "1. Restate the goal in your own words and list ambiguities.",
+    "2. Answer what evidence can (repo, runs, docs); record findings as notes.",
+    "3. Ask the owner ONE batch of questions for what only they can answer; no answer arrives (headless) — record each assumption as a question note and proceed.",
+    "4. Fix the refined formulation: research_start again (refines the active file, audit note appended).",
   ].join("\n");
   let used = Buffer.byteLength(card, "utf8");
   const selected: Note[] = [];

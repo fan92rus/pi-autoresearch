@@ -2,7 +2,7 @@
 
 ### Requirement: research_start
 
-The extension MUST provide a `research_start` tool that registers the goal, success criteria and an optional measurement command, and creates `.auto/research.md` with `status: active`.
+The extension MUST provide a `research_start` tool that registers the goal, success criteria and an optional measurement command, and creates `.auto/research.md` with `status: active`. While a research is active the same call MUST refine the formulation (goal, criteria or measure) and append a decision audit note; during finish-pending it MUST refuse and leave the file untouched.
 
 #### Scenario: Start creates the research file
 
@@ -10,17 +10,40 @@ The extension MUST provide a `research_start` tool that registers the goal, succ
 - WHEN `research_start` is called with goal, criteria and measure command
 - THEN `.auto/research.md` exists with `status: active` and the three fields recorded
 
-#### Scenario: Second start while active is refused
+#### Scenario: Refinement while active updates fields with an audit note
 
 - GIVEN an active research
-- WHEN `research_start` is called again
-- THEN the call is refused and the existing file is unchanged
+- WHEN `research_start` is called again with a new goal
+- THEN the goal field is updated, untouched fields stay and status remains active
+- AND a decision note records the formulation change (audit trail)
+
+#### Scenario: Refinement with nothing to change is refused
+
+- GIVEN an active research
+- WHEN `research_start` is called with no fields or unchanged fields
+- THEN the call errors and the file is unchanged
 
 #### Scenario: Start after finish archives the previous research
 
 - GIVEN a research with `status: finished`
 - WHEN `research_start` is called
 - THEN the old file is archived under `.auto/research-archive/` and a new active file is created
+
+### Requirement: Startup clarification protocol
+
+When a research becomes active, the goal card MUST carry a bounded startup protocol: restate the goal and list ambiguities; resolve what evidence can answer and record it as notes; ask the owner at most one batch of questions for what only they can answer; when no answer arrives (headless runs) record each assumption as a question note and proceed; fix the refined formulation with a `research_start` refinement.
+
+#### Scenario: Card carries the startup protocol
+
+- GIVEN an active research
+- WHEN the goal card is built
+- THEN it includes the startup protocol steps (restate, clarify, one question batch, refine)
+
+#### Scenario: Unanswered owner questions do not block the loop
+
+- GIVEN the owner does not answer the question batch (headless run)
+- WHEN the agent records the assumptions as question notes
+- THEN the loop continues without blocking
 
 ### Requirement: Note log
 

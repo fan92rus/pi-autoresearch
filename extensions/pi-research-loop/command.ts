@@ -2,11 +2,11 @@
  * /research command — onboarding and kickoff for the research loop.
  *
  * No args: notify the current loop status (or "no active research file") plus
- * the how-to (start / loop / finish protocol). With a goal argument and no
- * research file: queue a kickoff message that tells the agent to start a loop
- * with research_start and follow the loop/finish protocol. An already active,
- * finish-pending or finished loop is never restarted by the command — the goal
- * card is injected every turn while the loop runs anyway.
+ * the how-to (start / startup protocol / loop / finish). With a goal argument
+ * and no research file: queue a kickoff message that tells the agent to start
+ * a loop with research_start and follow the startup protocol plus the
+ * loop/finish protocol. An already active, finish-pending or finished loop is
+ * never restarted by the command; an active loop is refined via research_start.
  *
  * Loop invariants apply here too: the command never runs git and never
  * executes experiments.
@@ -21,7 +21,8 @@ export const RESEARCH_COMMAND_NAME = "research";
 /** How-to text shared by the no-arg notification and the kickoff message. */
 export const RESEARCH_HOWTO = [
   "How the research loop works:",
-  "1. Start: research_start(goal, criteria, optional measure_command) creates .auto/research.md (status: active); the goal card is injected every turn while the loop is not finished.",
+  "1. Start: research_start(goal, criteria, optional measure) creates .auto/research.md (status: active); the goal card enters the system prompt once per session and idle nudges repeat it while the loop runs.",
+  "1b. Startup protocol (first turn): restate the goal and list ambiguities; answer what evidence can (repo, runs, docs) and record findings as notes; ask the owner ONE batch of questions for what only they can answer (no answer arrives, e.g. headless: record each assumption as a question note and proceed); fix the refined formulation with research_start again — it refines the active file and leaves an audit note.",
   "2. Loop: form a hypothesis, run the experiment yourself with your own tools (bash/ctx_shell/...), record outcomes with note (kinds: hypothesis, finding, decision, question, result). The extension never runs git and never executes experiments for you.",
   "3. Review: note action=list / search / read.",
   "4. Finish: finish_research first call -> status finish-pending plus a verification prompt (the registered measure command re-runs, informative only); finish_research second call -> status finished, final report written, tools inert.",
@@ -55,7 +56,7 @@ export function registerResearchCommand(pi: ExtensionAPI): void {
       }
       if (state !== null) {
         ctx.ui.notify(
-          `Research already active (status: ${state.status}). The goal card is injected every turn.`,
+          `Research already active (status: ${state.status}). To refine the formulation call research_start again; idle nudges repeat the goal card.`,
           "info",
         );
         return;
@@ -65,7 +66,7 @@ export function registerResearchCommand(pi: ExtensionAPI): void {
       pi.sendUserMessage(
         [
           `Start a research loop now. Goal: ${goal}`,
-          "1) Call research_start with this goal; if measurable criteria or a measure command are unclear, ask the owner in one message before starting.",
+          "1) Call research_start with this goal; run the startup protocol from the goal card (restate, clarify, ask the owner one batch if needed, then refine the formulation with research_start).",
           "2) Loop: hypothesis -> experiment with your own tools -> note(...); review with note list/search.",
           "3) When the goal is reached or no vectors remain: finish_research (first call returns the verification prompt), then finish_research again to finish.",
           RESEARCH_HOWTO,

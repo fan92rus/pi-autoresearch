@@ -28,6 +28,7 @@ import {
   archiveResearchFile,
   createResearchFile,
   readResearchFile,
+  refineResearchFile,
 } from "./research-file.ts";
 
 /** Truncation width for the compact note list view (plan Q-b). */
@@ -68,14 +69,16 @@ export function registerLoopTools(pi: ExtensionAPI): void {
     name: "research_start",
     label: "Research start",
     description:
-      "Start a research loop: register the goal, success criteria and an optional " +
-      "measurement command, and create .auto/research.md with status active. Refused " +
-      "while a research is active or finish-pending (the existing file is left " +
-      "untouched); after a finished research, the old file is archived under " +
-      ".auto/research-archive/ before the new active file is created.",
+      "Start (or refine) the research loop. Creating: register the goal, success " +
+      "criteria and an optional measurement command, creating .auto/research.md " +
+      "with status active (goal and criteria required). While a research is active " +
+      "the same call REFINES the formulation: provide goal, criteria or measure to " +
+      "update them; a decision audit note is appended (startup protocol). Refused " +
+      "while finish-pending (the file is left untouched); after a finished " +
+      "research the old file is archived under .auto/research-archive/ first.",
     parameters: Type.Object({
-      goal: Type.String({ description: "The research goal." }),
-      criteria: Type.String({ description: "The success criteria." }),
+      goal: Type.Optional(Type.String({ description: "The research goal (required when creating)." })),
+      criteria: Type.Optional(Type.String({ description: "The success criteria (required when creating)." })),
       measure: Type.Optional(
         Type.String({ description: "Optional measurement command run at finish verification." }),
       ),
@@ -86,8 +89,11 @@ export function registerLoopTools(pi: ExtensionAPI): void {
         const researchPath = path.join(ctx.cwd, ".auto", "research.md");
         const archiveDir = path.join(ctx.cwd, ".auto", "research-archive");
 
-        if (typeof params.goal !== "string" || typeof params.criteria !== "string") {
-          return errorResult("research_start requires goal and criteria strings.");
+        if (params.goal !== undefined && typeof params.goal !== "string") {
+          return errorResult("research_start goal must be a string when provided.");
+        }
+        if (params.criteria !== undefined && typeof params.criteria !== "string") {
+          return errorResult("research_start criteria must be a string when provided.");
         }
         if (params.measure !== undefined && typeof params.measure !== "string") {
           return errorResult("research_start measure must be a string when provided.");
@@ -107,19 +113,55 @@ export function registerLoopTools(pi: ExtensionAPI): void {
           if (!state) {
             return errorResult(`No research file found at ${researchPath}.`);
           }
-          if (state.status === "active" || state.status === "finish-pending") {
-            // Q-a: refuse while active OR finish-pending; the file is never touched.
+          if (state.status === "finish-pending") {
+            // Q-a: refuse while finish-pending; the file is never touched.
             return errorResult(
               `A research is already ${state.status} (${researchPath}). research_start is ` +
-                "refused and the file is unchanged. Add notes with the note tool; close the " +
-                "research with finish_research, then start a new one.",
+                "refused and the file is unchanged. Close the research with " +
+                "finish_research, then start a new one.",
               { status: state.status },
             );
+          }
+          if (state.status === "active") {
+            // Startup protocol: refine the formulation instead of refusing.
+            const patch: { goal?: string; criteria?: string; measureCommand?: string } = {};
+            if (params.goal !== undefined) patch.goal = params.goal;
+            if (params.criteria !== undefined) patch.criteria = params.criteria;
+            if (params.measure !== undefined) patch.measureCommand = params.measure;
+            if (Object.keys(patch).length === 0) {
+              return errorResult(
+                "A research is already active; research_start refines it — provide at " +
+                  "least one of goal, criteria or measure. The file is unchanged.",
+                { status: state.status },
+              );
+            }
+            try {
+              const { noteId } = refineResearchFile(researchPath, patch);
+              const after = readResearchFile(researchPath);
+              return textResult(
+                [
+                  "Research formulation refined (status: active).",
+                  `Goal: ${after.goal}`,
+                  `Criteria: ${after.criteria}`,
+                  `Measure command: ${after.measureCommand === "" ? "(none)" : after.measureCommand}`,
+                  `Audit note: ${noteId}`,
+                  `File: ${researchPath}`,
+                ].join("\n"),
+                { status: "active", refined: true, noteId, researchPath },
+              );
+            } catch (err) {
+              return errorResult(`research_start refine failed: ${messageOf(err)}`);
+            }
           }
           // status === "finished": archive the old file, then start fresh.
           archivedFrom = archiveResearchFile(researchPath, archiveDir);
         }
 
+        if (typeof params.goal !== "string" || typeof params.criteria !== "string") {
+          return errorResult(
+            "research_start requires goal and criteria strings when creating a new research.",
+          );
+        }
         const created = createResearchFile(researchPath, {
           goal: params.goal,
           criteria: params.criteria,

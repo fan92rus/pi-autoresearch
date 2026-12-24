@@ -1,6 +1,6 @@
 /**
  * Increment-2 gate (openspec research-loop-rewrite, spec "research_start" and
- * "Note log", tasks #2): the research_start state machine (create / refuse
+ * "Note log", tasks #2): the research_start state machine (create / refine
  * while active / refuse while finish-pending / archive on restart after
  * finish) and the note tool (add / list / read / search).
  *
@@ -76,20 +76,34 @@ test("research_start works without a measure command (optional param, Q-d)", asy
   assert.equal(state.measureCommand, "");
 });
 
-test("second research_start while active is refused, file bytes unchanged (AC2)", async () => {
+test("research_start while active refines the formulation with an audit note (startup protocol)", async () => {
   const { dir, researchPath } = tmpProject();
   await callStart(dir, { goal: "first goal", criteria: "c1" });
   appendNote(researchPath, { kind: "finding", text: "keep me" });
-  const before = fs.readFileSync(researchPath);
-  const result = await callStart(dir, { goal: "second goal", criteria: "c2" });
-  assert.equal(result.isError, true, "a second start while active must be refused");
-  assert.ok(result.content[0].text.length > 0, "the refusal must carry an explanation");
-  const after = fs.readFileSync(researchPath);
-  assert.deepEqual(before, after, "the refused start must leave the file byte-identical");
+  const result = await callStart(dir, { goal: "refined goal" });
+  assert.notEqual(result.isError, true, `refinement must succeed: ${JSON.stringify(result)}`);
+  assert.equal(result.details.refined, true);
   const state = readResearchFile(researchPath);
   assert.equal(state.status, "active");
-  assert.equal(state.goal, "first goal");
-  assert.equal(state.notes.length, 1);
+  assert.equal(state.goal, "refined goal");
+  assert.equal(state.criteria, "c1", "untouched fields stay");
+  assert.equal(state.notes.length, 2);
+  const audit = state.notes[1];
+  assert.equal(audit.kind, "decision");
+  assert.match(audit.text, /goal formulation refined/);
+  assert.match(audit.text, /first goal/);
+  assert.ok(result.content[0].text.includes(audit.id), "the result names the audit note");
+});
+
+test("research_start while active with nothing to refine errors and leaves the file unchanged", async () => {
+  const { dir, researchPath } = tmpProject();
+  await callStart(dir, { goal: "g", criteria: "c" });
+  const before = fs.readFileSync(researchPath);
+  const empty = await callStart(dir, {});
+  assert.equal(empty.isError, true, "a no-fields refinement must error");
+  const same = await callStart(dir, { goal: "g" });
+  assert.equal(same.isError, true, "an unchanged-fields refinement must error");
+  assert.deepEqual(before, fs.readFileSync(researchPath), "the file must be untouched");
 });
 
 test("research_start during finish-pending is refused, file unchanged (Q-a)", async () => {

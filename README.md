@@ -20,13 +20,18 @@ automatic keep/discard git commits) was removed in favour of this minimal loop.
   command), the status and the notes log. The status (`active | finish-pending | finished`)
   lives inside the file, so it survives compaction and restarts — there is no separate state
   file.
-- **Per-turn reminder.** While a research is active, the goal card plus the most recent notes
-  are injected into the agent context on every turn (16 KB budget; the goal card is always
-  complete, older notes stay reachable through the `note` tool).
+- **Reminder model.** The goal card enters the system prompt once per session (first turn
+  after the research became active); while the loop runs, an idle nudge repeats the goal
+  card plus recent notes (16 KB budget) when the agent settles without using a loop tool
+  (capped, progress-aware). Per-turn injection is not used.
+- **Startup protocol.** The goal card carries a bounded startup protocol: restate the goal,
+  list ambiguities, answer what evidence can, ask the owner one question batch (headless:
+  record assumptions and proceed), then fix the refined formulation — `research_start` while
+  active refines the file and appends a decision audit note.
 - **Notes.** `- [nN] (timestamp) kind: text`, kinds: `hypothesis`, `finding`, `decision`,
   `question`, `result`.
-- **Tools.** `research_start` registers the goal and creates the file; `note` adds, lists,
-  reads and searches notes; `finish_research` closes the loop.
+- **Tools.** `research_start` registers the goal (and refines it while active), `note` adds,
+  lists, reads and searches notes; `finish_research` closes the loop.
 - **Finish gate.** The first `finish_research` call runs the measure command (120s timeout)
   and returns a verification prompt (goal, criteria, open notes, measurement result); the
   second call finishes the research with a final report. Research tools are inert afterwards.
