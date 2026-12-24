@@ -167,6 +167,14 @@ async function main() {
         timeline.push({ kind: "tool", tool: record.toolName, args: record.args ?? {} });
         continue;
       }
+      if (record.type === "tool_execution_end" && (record.isError || record.status === "error")) {
+        timeline.push({
+          kind: "tool_error",
+          tool: record.toolName ?? "?",
+          text: JSON.stringify(record.result ?? record.error ?? record).slice(0, 400),
+        });
+        continue;
+      }
       if (record.type === "agent_settled") {
         const text = assistantBuffer;
         assistantBuffer = "";
@@ -224,16 +232,28 @@ async function main() {
   const finalMeasure = sectionText("measure command");
   const auditNotes = raw.split("\n").filter((l) => l.includes("goal formulation refined"));
   const startCalls = toolCalls.filter((c) => c.tool === "research_start");
+  // Ordering evidence: self-verification notes (finding) must appear before
+  // the first owner question note — the protocol closes what the agent can
+  // verify itself before asking the owner.
+  const noteLines = raw.split("\n").filter((l) => /^- \[n\d+\] \(/.test(l));
+  const firstFinding = noteLines.findIndex((l) => /\) finding:/.test(l));
+  const firstQuestion = noteLines.findIndex((l) => /\) question:/.test(l));
+  const evidenceBeforeQuestions =
+    firstFinding >= 0 && (firstQuestion < 0 || firstFinding < firstQuestion);
 
   const checks = {
     create: startCalls.length >= 1 && raw.length > 0,
     refine: startCalls.length >= 2 || auditNotes.length >= 1,
     auditNote: auditNotes.length >= 1,
     questionRound: questionRounds >= 1,
+    evidenceBeforeQuestions,
     goalChanged: finalGoal !== "" && finalGoal !== goal,
   };
   const hardOk = checks.create && checks.refine && checks.auditNote;
   const softWarning = checks.questionRound ? null : "SOFT: no question round observed (agent skipped clarification)";
+  const softOrderWarning = checks.evidenceBeforeQuestions
+    ? null
+    : "SOFT: no finding note before the first question note (self-verification did not precede owner questions)";
 
   const report = [
     `# Startup protocol probe — ${new Date().toISOString()}`,
@@ -244,6 +264,7 @@ async function main() {
     "## Checks",
     ...Object.entries(checks).map(([k, v]) => `- ${k}: ${v ? "OK" : "FAIL"}`),
     ...(softWarning ? [softWarning] : []),
+    ...(softOrderWarning ? [softOrderWarning] : []),
     hardOk && !softWarning ? "" : "",
     `## Final formulation`,
     `goal: ${finalGoal}`,
@@ -261,6 +282,8 @@ async function main() {
             ? `- [owner#${t.round}] ${t.text}`
             : t.kind === "prompt_error"
               ? `- [prompt_error] ${t.error}`
+              : t.kind === "tool_error"
+              ? `- [tool_error] ${t.tool} ${t.text}`.slice(0, 500)
               : `- [${t.kind}] ${t.reason ?? ""}`,
     ),
     "",
@@ -269,7 +292,9 @@ async function main() {
   fs.mkdirSync(path.dirname(args.report), { recursive: true });
   fs.writeFileSync(args.report, report, "utf8");
   console.log(report);
-  process.exitCode = hardOk ? 0 : 1;
+  // Explicit exit: a stuck pi child (or an orphaned tool grandchild holding a
+  // stdio pipe) must never keep the probe process alive past the report.
+  process.exit(hardOk ? 0 : 1);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

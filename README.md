@@ -26,8 +26,10 @@ automatic keep/discard git commits) was removed in favour of this minimal loop.
   (capped, progress-aware). Per-turn injection is not used.
 - **Startup protocol.** The goal card carries a startup protocol: formulate the goal completely
   (what/why, scope in/out, measurable criteria, measure command, constraints, definition of
-  done), answer what evidence can, ask the owner in rounds until the formulation is complete
-  (headless: record assumptions and proceed), then fix the complete formulation —
+  done), closing every self-verifiable point yourself first (environment details, code
+  artifacts, prior work — findings/decisions plus formulation refinements); only then ask the
+  owner what remains in rounds until the formulation is complete (headless: record assumptions
+  and proceed), then fix the complete formulation —
   `research_start` while active refines the file and appends a decision audit note.
 - **Notes.** `- [nN] (timestamp) kind: text`, kinds: `hypothesis`, `finding`, `decision`,
   `question`, `result`.

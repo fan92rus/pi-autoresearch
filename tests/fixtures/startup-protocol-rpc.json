@@ -4,7 +4,7 @@
   "adaptedFrom": ["pi-agile tests/fixtures/pi-rpc-campaign-launch.json"],
   "session": {
     "goal": "make the export pipeline faster",
-    "kickoff": "Start a research loop now. Goal: make the export pipeline faster\n1) Call research_start with this goal, then run the startup protocol from the goal card: formulate the goal completely, clarify what evidence can, ask me in rounds until the formulation is complete, then refine the formulation with research_start.\n2) Do not start experiments yet - finish the startup protocol first.\n3) When the startup protocol is complete, settle and wait.",
+    "kickoff": "Start a research loop now. Goal: make the export pipeline faster\n1) Call research_start with this goal, then run the startup protocol from the goal card: formulate the goal completely, close every self-verifiable point yourself first (environment, repo artifacts, prior work — findings/decisions + formulation refinements), ask me only about what remains (rounds until the formulation is complete), then refine the formulation with research_start.\n2) Do not start experiments yet - finish the startup protocol first.\n3) When the startup protocol is complete, settle and wait.",
     "ownerAnswers": [
       "Scope: only the CSV export path; PDF export is out of scope. Target: p99 latency of a 10k-row export under 2 seconds on the reference machine.",
       "Measure command: node scripts/bench-export.mjs. Constraints: no changes to the public API; reference machine is Windows 11, Node 22.",

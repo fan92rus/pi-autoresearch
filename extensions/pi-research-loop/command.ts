@@ -22,7 +22,7 @@ export const RESEARCH_COMMAND_NAME = "research";
 export const RESEARCH_HOWTO = [
   "How the research loop works:",
   "1. Start: research_start(goal, criteria, optional measure) creates .auto/research.md (status: active); the goal card enters the system prompt once per session and idle nudges repeat it while the loop runs.",
-  "1b. Startup protocol (first turn): formulate the goal completely (what/why, scope in/out, measurable criteria, measure command, constraints, definition of done); answer what evidence can (repo, runs, docs) and record findings as notes; ask the owner what only they can answer in rounds until the formulation is complete (no answer arrives, e.g. headless: record each assumption as a question note and proceed); fix the complete formulation with research_start again — it refines the active file and leaves an audit note.",
+  "1b. Startup protocol (first turn): formulate the goal completely (what/why, scope in/out, measurable criteria, measure command, constraints, definition of done), marking every unknown; then close every self-verifiable point yourself FIRST (environment details, repo/code artifacts, prior work, docs, runs) — finding/decision notes plus formulation refinements; only then ask the owner what remains, in rounds until the formulation is complete (no answer arrives, e.g. headless: record each assumption as a question note and proceed); fix the complete formulation with research_start again — it refines the active file and leaves an audit note; never hand-edit .auto/research.md for formulation changes.",
   "2. Loop: form a hypothesis, run the experiment yourself with your own tools (bash/ctx_shell/...), record outcomes with note (kinds: hypothesis, finding, decision, question, result). The extension never runs git and never executes experiments for you.",
   "3. Review: note action=list / search / read.",
   "4. Finish: finish_research first call -> status finish-pending plus a verification prompt (the registered measure command re-runs, informative only); finish_research second call -> status finished, final report written, tools inert.",
@@ -66,7 +66,7 @@ export function registerResearchCommand(pi: ExtensionAPI): void {
       pi.sendUserMessage(
         [
           `Start a research loop now. Goal: ${goal}`,
-          "1) Call research_start with this goal; run the startup protocol from the goal card (formulate completely, clarify, ask the owner in rounds until complete, then refine the formulation with research_start).",
+          "1) Call research_start with this goal; run the startup protocol from the goal card: formulate completely, close every self-verifiable point yourself first, ask me only about what remains (rounds until complete), refine the formulation with research_start.",
           "2) Loop: hypothesis -> experiment with your own tools -> note(...); review with note list/search.",
           "3) When the goal is reached or no vectors remain: finish_research (first call returns the verification prompt), then finish_research again to finish.",
           RESEARCH_HOWTO,

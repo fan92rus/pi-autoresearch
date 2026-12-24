@@ -340,10 +340,10 @@ export function buildInjection(state: ResearchState, budgetBytes: number): strin
     "## Measure command",
     state.measureCommand,
     "## Startup protocol (first turn)",
-    "1. Formulate the goal completely: what/why, in/out of scope, measurable criteria, measure command, constraints, definition of done.",
-    "2. Answer what evidence can (repo, runs, docs); record findings as notes.",
-    "3. Ask the owner what only they can answer — in rounds until the formulation is complete (no cap on rounds; record each round's questions and answers as notes). No answer arrives (headless) — record each assumption as a question note and proceed.",
-    "4. Fix the complete formulation: research_start again (refines the active file, audit note appended).",
+    "1. Formulate the goal completely: what/why, in/out of scope, measurable criteria, measure command, constraints, definition of done. Mark every unknown explicitly — those are the candidate questions.",
+    "2. Before asking anything, close every point you can verify yourself: environment details, repo/code artifacts, prior work, docs, runs. Keep the sweep scoped (the repo, the workspace, project docs, known dirs) — never scan filesystem roots or whole drives (`find /`, `find C:`); no whole-disk scans. Record each closure as a finding or decision note and refine the formulation (research_start) with the discovered facts. Never ask the owner about something you can verify yourself. Reserve the question note kind for owner questions and headless assumptions; internal clarifications are finding or decision notes.",
+    "3. Only then ask the owner what remains — in rounds until the formulation is complete (no cap on rounds; record each round's questions and answers as notes). No answer arrives (headless) — record each assumption as a question note and proceed.",
+    "4. Fix the complete formulation: research_start again (refines the active file, audit note appended). Never rewrite .auto/research.md by hand: formulation changes go through research_start refinement (audit note) and notes through note add, so the formulation history stays intact.",
   ].join("\n");
   let used = Buffer.byteLength(card, "utf8");
   const selected: Note[] = [];

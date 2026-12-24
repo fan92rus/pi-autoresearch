@@ -69,10 +69,13 @@ test("the kill reaps the whole process tree (descendants die with the command)",
     const childScript = path.join(dir, "heartbeat-child.mjs");
     const parentScript = path.join(dir, "measure-parent.mjs");
     const heartbeat = path.join(dir, "heartbeat.txt");
+    // Write once immediately: on a loaded parallel test run the child may
+    // start late, and the tree-kill assertion needs the file to exist.
     fs.writeFileSync(
       childScript,
       "import * as fs from 'node:fs';\n" +
         "const f = process.argv[2];\n" +
+        "fs.writeFileSync(f, String(Date.now()));\n" +
         "setInterval(() => fs.writeFileSync(f, String(Date.now())), 100);\n",
     );
     fs.writeFileSync(
@@ -83,7 +86,7 @@ test("the kill reaps the whole process tree (descendants die with the command)",
     );
     // Quoted paths: proves the shell spawn survives quoting (probe-verified).
     const command = `node "${parentScript}" "${heartbeat}"`;
-    const result = await runMeasureCommand(command, { timeoutMs: 500 });
+    const result = await runMeasureCommand(command, { timeoutMs: 2000 });
     assert.equal(result.timedOut, true);
     assert.ok(fs.existsSync(heartbeat), "descendant must have been running before the kill");
     // Settle: the kill must have fully propagated, then the heartbeat must freeze.

@@ -342,5 +342,11 @@ test("goal card carries the startup protocol", () => {
   const card = buildInjection(readResearchFile(researchPath), 1024 * 1024);
   assert.ok(card.includes("Startup protocol"));
   assert.ok(card.includes("Formulate the goal completely"));
+  // Order is pinned: self-verification (step 2) precedes owner questions (step 3).
+  assert.ok(card.includes("Before asking anything, close every point you can verify yourself"));
+  assert.ok(
+    card.indexOf("Before asking anything") < card.indexOf("Only then ask the owner"),
+    "self-verification step must precede the owner-questions step",
+  );
   assert.ok(card.includes("rounds until the formulation is complete"));
 });

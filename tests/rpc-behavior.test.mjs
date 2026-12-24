@@ -20,6 +20,14 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+
+// Owner rule (2026-12-24): fixtures must not launch inside the test gate.
+// This file drives a fixture-driven RPC session (spawns a session host), so
+// it is skipped unless explicitly requested: PI_RUN_FIXTURE_TESTS=1.
+if (process.env.PI_RUN_FIXTURE_TESTS !== "1") {
+  console.log("rpc-behavior: fixture-driven RPC tests skipped (set PI_RUN_FIXTURE_TESTS=1 to run)");
+  process.exit(0);
+}
 import { fileURLToPath } from "node:url";
 
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
