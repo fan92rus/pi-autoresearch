@@ -31,7 +31,13 @@ The extension MUST provide a `research_start` tool that registers the goal, succ
 
 ### Requirement: Startup clarification protocol
 
-When a research becomes active, the goal card MUST carry a startup protocol: formulate the goal completely (what/why, in/out of scope, measurable criteria, measure command, constraints, definition of done); resolve what evidence can answer and record it as notes; ask the owner what only they can answer in rounds until the formulation is complete; when no answer arrives (headless runs) record each assumption as a question note and proceed; fix the complete formulation with a `research_start` refinement.
+When a research becomes active, the goal card MUST carry a startup protocol: the agent formulates the goal completely, resolves what evidence can answer and records it as notes, asks the owner in rounds until the formulation is complete, and fixes the formulation with a `research_start` refinement.
+
+#### Scenario: Completeness checklist on the card
+
+- GIVEN an active research
+- WHEN the goal card is built
+- THEN it lists the completeness checklist (what/why, in/out of scope, measurable criteria, measure command, constraints, definition of done)
 
 #### Scenario: Card carries the startup protocol
 
