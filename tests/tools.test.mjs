@@ -333,6 +333,32 @@ test("note close/reopen on finished are inert; blank search query with invalid s
   assert.deepEqual(fs.readFileSync(researchPath), before, "inert calls must not mutate");
 });
 
+test("note refuses parameters the action does not accept and whitespace-only reason", async () => {
+  const { dir, researchPath } = setupActiveWithNotes();
+  const before = fs.readFileSync(researchPath);
+  const refusals = [
+    { action: "list", status: "open", kind: "finding" },
+    { action: "close", id: "n1", reason: "ok", status: "open" },
+    { action: "reopen", id: "n1", reason: "x" },
+    { action: "search", query: "alpha", kind: "finding" },
+    { action: "add", kind: "finding", text: "x", status: "open" },
+  ];
+  for (const params of refusals) {
+    const res = await callNote(dir, params);
+    assert.equal(res.isError, true, `${JSON.stringify(params)} must error`);
+  }
+  const ws = await callNote(dir, { action: "close", id: "n1", reason: "   " });
+  assert.equal(ws.isError, true, "whitespace-only reason must error");
+  // Prototype-chain keys must not leak through the whitelist lookup:
+  // clean "Unknown action" error, not a TypeError (review minor fix).
+  for (const action of ["constructor", "__proto__", "toString"]) {
+    const res = await callNote(dir, { action });
+    assert.equal(res.isError, true, `action ${action} must error`);
+    assert.match(res.content[0].text, /Unknown action/);
+  }
+  assert.deepEqual(fs.readFileSync(researchPath), before, "refusals leave the file untouched");
+});
+
 test("note on a finished research is inert: error, file unchanged (spec inert scenario)", async () => {
   const { dir, researchPath } = setupActiveWithNotes();
   setStatus(researchPath, "finished");

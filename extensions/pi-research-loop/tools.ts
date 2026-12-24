@@ -26,6 +26,7 @@ import {
   NOTE_KINDS,
   appendNote,
   archiveResearchFile,
+  closeNote,
   createResearchFile,
   readResearchFile,
   refineResearchFile,
@@ -34,6 +35,17 @@ import {
 
 /** Truncation width for the compact note list view (plan Q-b). */
 const LIST_TEXT_WIDTH = 80;
+
+/** Parameters each note action accepts; extras are refused, not ignored
+ * (review minor 2026-12-24). Unknown actions fall through to the switch. */
+const NOTE_ACTION_PARAMS: Record<string, string[]> = {
+  add: ["action", "kind", "text"],
+  list: ["action", "status"],
+  read: ["action", "id"],
+  search: ["action", "query", "status"],
+  close: ["action", "id", "reason"],
+  reopen: ["action", "id"],
+};
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -265,6 +277,21 @@ export function registerLoopTools(pi: ExtensionAPI): void {
             { status: "finished" },
           );
         }
+        // Refuse parameters the action does not accept instead of silently
+        // ignoring them (review minor 2026-12-24). hasOwn keeps prototype
+        // keys ("constructor", "__proto__") out of the whitelist lookup so
+        // they fall through to the clean "Unknown action" error.
+        const allowedParams = Object.hasOwn(NOTE_ACTION_PARAMS, params.action)
+          ? NOTE_ACTION_PARAMS[params.action]
+          : undefined;
+        if (allowedParams) {
+          const extra = Object.keys(params).filter((key) => !allowedParams.includes(key));
+          if (extra.length > 0) {
+            return errorResult(
+              `note ${params.action} does not accept ${extra.join(", ")}; allowed: ${allowedParams.join(", ")}.`,
+            );
+          }
+        }
         switch (params.action) {
           case "add": {
             if (
@@ -366,22 +393,13 @@ export function registerLoopTools(pi: ExtensionAPI): void {
             if (params.reason !== undefined && typeof params.reason !== "string") {
               return errorResult("note close reason must be a string when provided.");
             }
-            // Validate before any write: a rejected reason must leave the file
-            // untouched. All line terminators, not just \n (review blocker).
-            if (typeof params.reason === "string" && /[\r\n\u2028\u2029]/.test(params.reason)) {
-              return errorResult("note close reason must be a single line.");
-            }
+            // closeNote validates the reason (single line, not whitespace-only)
+            // and writes closure + verdict atomically (review minors 2026-12-24).
+            let verdictNote: string | null = null;
             try {
-              setNoteClosed(researchPath, params.id, true);
+              verdictNote = closeNote(researchPath, params.id, params.reason);
             } catch (err) {
               return errorResult(messageOf(err));
-            }
-            let verdictNote: string | null = null;
-            if (typeof params.reason === "string" && params.reason.trim() !== "") {
-              verdictNote = appendNote(researchPath, {
-                kind: "decision",
-                text: `closure of ${params.id}: ${params.reason.trim()}`,
-              });
             }
             const closedNote = readResearchFile(researchPath)?.notes.find(
               (n) => n.id === params.id,

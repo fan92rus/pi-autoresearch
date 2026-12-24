@@ -20,6 +20,7 @@ import {
   buildInjection,
   refineResearchFile,
   setNoteClosed,
+  closeNote,
 } from "../extensions/pi-research-loop/research-file.ts";
 
 function tmpProject() {
@@ -39,8 +40,9 @@ test("contract API: the design.md functions are exported", () => {
     buildInjection,
     refineResearchFile,
     setNoteClosed,
+    closeNote,
   };
-  assert.equal(Object.keys(fns).length, 10);
+  assert.equal(Object.keys(fns).length, 11);
   for (const [name, fn] of Object.entries(fns)) {
     assert.equal(typeof fn, "function", `${name} must be a function`);
   }
@@ -354,6 +356,26 @@ test("appendNote rejects every line terminator (CR, U+2028, U+2029), file unchan
     /single line/,
   );
   assert.equal(readResearchFile(researchPath).notes.length, 0, "refused adds must not append");
+});
+
+test("closeNote is atomic: closure + verdict in one write; guards refuse before mutation", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  appendNote(researchPath, { kind: "hypothesis", text: "h1" });
+  const verdictId = closeNote(researchPath, "n1", "refuted");
+  assert.equal(verdictId, "n2");
+  const state = readResearchFile(researchPath);
+  assert.equal(state.notes[0].closed, true);
+  assert.equal(state.notes[1].kind, "decision");
+  assert.match(state.notes[1].text, /closure of n1: refuted/);
+  assert.throws(() => closeNote(researchPath, "n9", "x"), /not found/);
+  assert.throws(() => closeNote(researchPath, "n1", "   "), /whitespace-only/);
+  assert.throws(() => closeNote(researchPath, "n1", "a\rb"), /single line/);
+  assert.throws(() => closeNote(researchPath, "n1", "again"), /already closed/);
+  assert.equal(closeNote(researchPath, "n2"), null, "no-reason close succeeds with null verdict id");
+  appendNote(researchPath, { kind: "finding", text: "h2" });
+  setStatus(researchPath, "finished");
+  assert.throws(() => closeNote(researchPath, "n3", "x"), /inert/);
 });
 
 test("note closure: the closed token round-trips; legacy lines parse as open", () => {

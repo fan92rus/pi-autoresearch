@@ -15,7 +15,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import researchLoop from "../extensions/pi-research-loop/index.ts";
-import { createResearchFile, setStatus } from "../extensions/pi-research-loop/research-file.ts";
+import { createResearchFile, setStatus, appendNote, setNoteClosed } from "../extensions/pi-research-loop/research-file.ts";
 
 const BUDGET_BYTES = 16 * 1024;
 
@@ -246,6 +246,28 @@ test("progress resets the nudge cap", async () => {
   await call(pi, "agent_settled", { aborted: false }, ctx);
   assert.equal(pi.sent.length, 2, "progress between idles resets the counter");
   assert.equal(pi.notifies.length, 0);
+});
+
+test("closing a note live-updates the panel (review minor fix)", async () => {
+  const cwd = tmpProject();
+  startResearch(cwd);
+  const researchPath = path.join(cwd, ".auto", "research.md");
+  appendNote(researchPath, { kind: "finding", text: "open one" });
+  appendNote(researchPath, { kind: "finding", text: "closed one" });
+  setNoteClosed(researchPath, "n2", true);
+  const pi = fakePi();
+  researchLoop(pi);
+  const ctx = makeCtx(cwd, pi.notifies);
+  await call(pi, "tool_execution_end", { toolName: "note" }, ctx);
+  assert.match(ctx.widgets[0].value[0], /^research: active \(notes 1 open, 1 closed, questions 0\)$/);
+  assert.ok(
+    ctx.widgets[0].value.some((line) => line.includes("open one")),
+    "open note stays in the panel",
+  );
+  assert.ok(
+    !ctx.widgets[0].value.some((line) => line.includes("closed one")),
+    "closed note leaves the panel",
+  );
 });
 
 test("TUI surfaces follow the research file and clear on finish", async () => {

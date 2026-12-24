@@ -39,6 +39,7 @@ status: active
 - `createResearchFile(path, { goal, criteria, measureCommand })`
 - `appendNote(path, { kind, text }) → id`
 - `setNoteClosed(path, id, closed)` — closure-статус заметки (владелец 2026-12-24): строка заметки получает опциональный токен `closed`; файлы без токена парсятся как open (обратимость).
+- `closeNote(path, id, reason?)` — атомарное закрытие с вердикт-заметкой (minors ревью 2026-12-24): один read-modify-write, reason валидируется (single line, не whitespace-only) до любой записи; возвращает id вердикт-заметки или null.
 - `setStatus(path, status)`
 - `archiveResearchFile(path, archiveDir)`
 - `buildInjection(state, budgetBytes)` — карточка цели целиком + последние заметки в пределах бюджета.

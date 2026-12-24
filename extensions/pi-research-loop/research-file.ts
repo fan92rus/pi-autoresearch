@@ -267,6 +267,49 @@ export function setNoteClosed(researchPath: string, id: string, closed: boolean)
 }
 
 /**
+ * Atomic close with an optional verdict note (review minor 2026-12-24): one
+ * read-modify-write cycle, so a failure can never leave a closed note without
+ * its verdict. Reason rules: single line (every terminator) and not
+ * whitespace-only when provided. Returns the verdict note id, or null.
+ */
+export function closeNote(researchPath: string, id: string, reason?: string): string | null {
+  const state = readResearchFile(researchPath);
+  if (!state) throw new Error(`research file not found: ${researchPath}`);
+  if (state.status === "finished") {
+    throw new Error("research is finished; notes are inert");
+  }
+  const note = state.notes.find((n) => n.id === id);
+  if (!note) throw new Error(`note '${id}' not found`);
+  if (reason !== undefined) {
+    if (/[\r\n\u2028\u2029]/.test(reason)) {
+      throw new Error("reason must be a single line");
+    }
+    if (reason.trim() === "") {
+      throw new Error("reason must not be whitespace-only");
+    }
+  }
+  if (note.closed) throw new Error(`note '${id}' is already closed`);
+  note.closed = true;
+  let verdictId: string | null = null;
+  if (reason !== undefined && reason.trim() !== "") {
+    let maxId = 0;
+    for (const n of state.notes) {
+      const m = /^n(\d+)$/.exec(n.id);
+      if (m) maxId = Math.max(maxId, Number(m[1]));
+    }
+    verdictId = `n${maxId + 1}`;
+    state.notes.push({
+      id: verdictId,
+      timestamp: new Date().toISOString(),
+      kind: "decision",
+      text: `closure of ${id}: ${reason.trim()}`,
+    });
+  }
+  fs.writeFileSync(researchPath, serializeResearchFile(state), "utf8");
+  return verdictId;
+}
+
+/**
  * Refine the goal formulation of an ACTIVE research (startup protocol): update
  * the provided card fields and append a decision audit note so the formulation
  * evolution stays visible at the finish gate. finish-pending/finished refuse.

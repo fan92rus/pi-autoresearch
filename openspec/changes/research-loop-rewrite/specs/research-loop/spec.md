@@ -139,6 +139,16 @@ note search MUST cover closed notes by default.
 - **WHEN** the agent calls `note action=reopen` with id `n1`
 - **THEN** the note is open again and reappears in the card and the widget
 
+#### Scenario: Parameters the action does not accept are refused
+- **GIVEN** an active research
+- **WHEN** the agent calls `note` with parameters the action does not accept (e.g. `status` on `close`)
+- **THEN** the call errors and the research file is unchanged
+
+#### Scenario: Whitespace-only reason is refused
+- **GIVEN** an active research with an open note `n1`
+- **WHEN** the agent closes `n1` with a whitespace-only reason
+- **THEN** the call errors and the research file is unchanged
+
 ### Requirement: Session-start goal card
 
 When a research is active, the goal card MUST enter the system prompt exactly once per session — on the first turn after the research became active (including a mid-session `research_start`) — so the agent knows the goal from the start. Later turns of the same session MUST NOT repeat the card; continuity is carried by conversation history and idle nudges.
