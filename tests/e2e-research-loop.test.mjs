@@ -32,11 +32,15 @@ function fakePi() {
   const tools = [];
   const sent = [];
   const notifies = [];
+  const widgets = [];
+  const statuses = [];
   return {
     handlers,
     tools,
     sent,
     notifies,
+    widgets,
+    statuses,
     on: (name, handler) => handlers.push({ name, handler }),
     registerTool: (def) => tools.push(def),
     registerCommand: () => {},
@@ -62,7 +66,14 @@ function setupCycle() {
     assert.ok(def, `the tool must be registered under the exact name ${name}`);
     return def;
   };
-  const ctx = { cwd: dir, ui: { notify: (msg, level) => pi.notifies.push({ msg, level }) } };
+  const ctx = {
+    cwd: dir,
+    ui: {
+      notify: (msg, level) => pi.notifies.push({ msg, level }),
+      setWidget: (id, value) => pi.widgets.push({ id, value }),
+      setStatus: (id, value) => pi.statuses.push({ id, value }),
+    },
+  };
   return {
     dir,
     ctx,

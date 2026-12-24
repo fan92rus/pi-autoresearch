@@ -24,6 +24,10 @@ automatic keep/discard git commits) was removed in favour of this minimal loop.
   after the research became active); while the loop runs, an idle nudge repeats the goal
   card plus recent notes (16 KB budget) when the agent settles without using a loop tool
   (capped, progress-aware). Per-turn injection is not used.
+- **TUI surfaces.** While a loop is active or finish-pending: a footer status
+  line (status, note and question counts) and a panel above the editor with the
+  goal, the four most recent notes and the measure command; both refresh from
+  the file on loop-tool ends and idle settles, and both clear on finish.
 - **Startup protocol.** The goal card carries a startup protocol: formulate the goal completely
   (what/why, scope in/out, measurable criteria, measure command, constraints, definition of
   done), closing every self-verifiable point yourself first (environment details, code

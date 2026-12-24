@@ -5,6 +5,7 @@
 - `extensions/pi-research-loop/` — новый extension:
   - `index.ts` — регистрация трёх тулов, one-time goal-card в systemPrompt (`before_agent_start`, один раз на сессию, сброс на новый `research_start`) и idle-nudge (`agent_settled` + трекинг loop-тулов); пер-ходовой инжект убран по уточнению владельца 2026-12-24 (напоминание когда агент в idle, капы как в autoresearch auto-resume; карточка один раз на старте — по предложению владельца 2026-12-24).
   - `research-file.ts` — модель `.auto/research.md`: parse/serialize/append/setStatus/archive/refine/buildInjection.
+  - `widget.ts` — чистые TUI-билдеры: строки панели (статус-заголовок, goal в одну строку, последние 4 заметки, measure) и footer-строка; index.ts перечитывает файл на каждом refresh (tool_execution_end / agent_settled) и снимает поверхности при finish/absent (решение владельца 2026-12-24: панель после finish не остаётся).
   - `tools.ts` — `research_start` (создание + refinement при active с audit-заметкой — startup protocol: полная формулировка + раунды вопросов до полноты, headless — assumption-заметки) и `note` (`registerLoopTools`).
   - `finish.ts` — `finish_research` (`registerFinishTool`): state machine двух вызовов.
   - `measure.ts` — исполнение measure-команды с таймаутом (120с, own spawn + kill дерева процессов; `bash-shell.ts` удалён вместе со старым extension и НЕ существует — хелпер пишется внутри `measure.ts`; git не вызывается).

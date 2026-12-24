@@ -22,6 +22,12 @@ import { readResearchFile, buildInjection } from "./research-file.ts";
 import { registerLoopTools } from "./tools.ts";
 import { registerFinishTool } from "./finish.ts";
 import { registerResearchCommand } from "./command.ts";
+import {
+  WIDGET_ID,
+  WIDGET_LINE_WIDTH,
+  buildResearchStatusLine,
+  buildResearchWidgetLines,
+} from "./widget.ts";
 
 /** Goal-card budget for the idle nudge (design.md "Wiring"). */
 const INJECTION_BUDGET_BYTES = 16 * 1024;
@@ -41,6 +47,29 @@ type NudgeState = {
 
 /** Per-session runtime state; ctx identity scopes it (no cross-session bleed). */
 const nudgeState = new WeakMap<ExtensionContext, NudgeState>();
+
+/**
+ * Refresh the TUI surfaces (footer status + panel above the editor) from a
+ * fresh read of .auto/research.md: the panel is a pure function of the file,
+ * so it never goes stale. Cleared when the file is absent or finished
+ * (owner decision 2026-12-24: the panel does not survive finish).
+ */
+function refreshTui(ctx: ExtensionContext): void {
+  const researchPath = path.join(ctx.cwd, ".auto", "research.md");
+  let state = null;
+  try {
+    state = fs.existsSync(researchPath) ? readResearchFile(researchPath) : null;
+  } catch {
+    state = null; // malformed file: keep the previous surfaces untouched
+  }
+  if (state === null || state.status === "finished") {
+    ctx.ui.setWidget(WIDGET_ID, undefined);
+    ctx.ui.setStatus(WIDGET_ID, undefined);
+    return;
+  }
+  ctx.ui.setWidget(WIDGET_ID, buildResearchWidgetLines(state, WIDGET_LINE_WIDTH));
+  ctx.ui.setStatus(WIDGET_ID, buildResearchStatusLine(state));
+}
 
 function stateFor(ctx: ExtensionContext): NudgeState {
   let state = nudgeState.get(ctx);
@@ -79,10 +108,12 @@ export default function researchLoopExtension(pi: ExtensionAPI): void {
     const s = stateFor(ctx);
     s.runUsedLoopTool = true;
     if (event.toolName === "research_start") s.cardInjected = false;
+    refreshTui(ctx);
   });
 
   pi.on("agent_settled", async (event, ctx) => {
     if (event.aborted) return;
+    refreshTui(ctx);
     const researchPath = path.join(ctx.cwd, ".auto", "research.md");
     if (!fs.existsSync(researchPath)) return;
     const state = readResearchFile(researchPath);

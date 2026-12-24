@@ -41,7 +41,18 @@ function tmpProject() {
 }
 
 function makeCtx(cwd, notifies) {
-  return { cwd, ui: { notify: (msg, level) => notifies.push({ msg, level }) } };
+  const widgets = [];
+  const statuses = [];
+  return {
+    cwd,
+    widgets,
+    statuses,
+    ui: {
+      notify: (msg, level) => notifies.push({ msg, level }),
+      setWidget: (id, value) => widgets.push({ id, value }),
+      setStatus: (id, value) => statuses.push({ id, value }),
+    },
+  };
 }
 
 function call(pi, name, event, ctx) {
@@ -235,4 +246,23 @@ test("progress resets the nudge cap", async () => {
   await call(pi, "agent_settled", { aborted: false }, ctx);
   assert.equal(pi.sent.length, 2, "progress between idles resets the counter");
   assert.equal(pi.notifies.length, 0);
+});
+
+test("TUI surfaces follow the research file and clear on finish", async () => {
+  const cwd = tmpProject();
+  startResearch(cwd);
+  const pi = fakePi();
+  researchLoop(pi);
+  const ctx = makeCtx(cwd, pi.notifies);
+  await call(pi, "tool_execution_end", { toolName: "note" }, ctx);
+  assert.equal(ctx.widgets.length, 1);
+  assert.equal(ctx.widgets[0].id, "research-loop");
+  assert.ok(Array.isArray(ctx.widgets[0].value));
+  assert.match(ctx.widgets[0].value[0], /^research: active \(notes 0, questions 0\)$/);
+  assert.equal(ctx.statuses.length, 1);
+  assert.match(ctx.statuses[0].value, /^research: active · notes 0 · questions 0$/);
+  setStatus(path.join(cwd, ".auto", "research.md"), "finished");
+  await call(pi, "agent_settled", { aborted: false }, ctx);
+  assert.equal(ctx.widgets[ctx.widgets.length - 1].value, undefined, "panel clears on finish");
+  assert.equal(ctx.statuses[ctx.statuses.length - 1].value, undefined, "footer clears on finish");
 });

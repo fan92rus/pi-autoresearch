@@ -63,6 +63,22 @@ When a research becomes active, the goal card MUST carry a startup protocol: the
 - WHEN the agent records the assumptions as question notes
 - THEN the loop continues without blocking
 
+### Requirement: TUI status surfaces
+
+When a research is active or finish-pending the extension MUST surface the loop state in the TUI: a footer status line (status, note count, question count) and a panel with the goal, the recent notes and the measure command; both are cleared when the research file is absent or finished.
+
+#### Scenario: Panel and footer reflect the file
+
+- GIVEN an active research
+- WHEN a loop tool ends or the agent settles
+- THEN the footer carries status, note and question counts, and the panel carries the goal, up to four recent notes and the measure command
+
+#### Scenario: Surfaces clear on finish
+
+- GIVEN a research whose status is finished, or no research file
+- WHEN the extension refreshes the surfaces
+- THEN the widget and the footer status are cleared
+
 ### Requirement: Note log
 
 The extension MUST provide a `note` tool with actions `add`, `list`, `read` and `search`. Notes are appended with an id and a timestamp; kinds: hypothesis, finding, decision, question, result.
