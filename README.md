@@ -24,10 +24,11 @@ automatic keep/discard git commits) was removed in favour of this minimal loop.
   after the research became active); while the loop runs, an idle nudge repeats the goal
   card plus recent notes (16 KB budget) when the agent settles without using a loop tool
   (capped, progress-aware). Per-turn injection is not used.
-- **Startup protocol.** The goal card carries a bounded startup protocol: restate the goal,
-  list ambiguities, answer what evidence can, ask the owner one question batch (headless:
-  record assumptions and proceed), then fix the refined formulation — `research_start` while
-  active refines the file and appends a decision audit note.
+- **Startup protocol.** The goal card carries a startup protocol: formulate the goal completely
+  (what/why, scope in/out, measurable criteria, measure command, constraints, definition of
+  done), answer what evidence can, ask the owner in rounds until the formulation is complete
+  (headless: record assumptions and proceed), then fix the complete formulation —
+  `research_start` while active refines the file and appends a decision audit note.
 - **Notes.** `- [nN] (timestamp) kind: text`, kinds: `hypothesis`, `finding`, `decision`,
   `question`, `result`.
 - **Tools.** `research_start` registers the goal (and refines it while active), `note` adds,

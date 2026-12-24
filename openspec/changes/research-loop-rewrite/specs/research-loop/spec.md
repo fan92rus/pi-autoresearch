@@ -31,13 +31,19 @@ The extension MUST provide a `research_start` tool that registers the goal, succ
 
 ### Requirement: Startup clarification protocol
 
-When a research becomes active, the goal card MUST carry a bounded startup protocol: restate the goal and list ambiguities; resolve what evidence can answer and record it as notes; ask the owner at most one batch of questions for what only they can answer; when no answer arrives (headless runs) record each assumption as a question note and proceed; fix the refined formulation with a `research_start` refinement.
+When a research becomes active, the goal card MUST carry a startup protocol: formulate the goal completely (what/why, in/out of scope, measurable criteria, measure command, constraints, definition of done); resolve what evidence can answer and record it as notes; ask the owner what only they can answer in rounds until the formulation is complete; when no answer arrives (headless runs) record each assumption as a question note and proceed; fix the complete formulation with a `research_start` refinement.
 
 #### Scenario: Card carries the startup protocol
 
 - GIVEN an active research
 - WHEN the goal card is built
-- THEN it includes the startup protocol steps (restate, clarify, one question batch, refine)
+- THEN it includes the startup protocol steps (formulate completely, clarify, question rounds until complete, refine)
+
+#### Scenario: Question rounds continue until the goal is complete
+
+- GIVEN the owner's answers leave ambiguities on the completeness checklist
+- WHEN the agent asks another round of questions
+- THEN the startup protocol continues until the formulation passes the checklist (or the run is headless and assumptions are recorded)
 
 #### Scenario: Unanswered owner questions do not block the loop
 

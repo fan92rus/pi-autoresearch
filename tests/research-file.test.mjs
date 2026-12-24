@@ -341,6 +341,6 @@ test("goal card carries the startup protocol", () => {
   createResearchFile(researchPath, { goal: "GOAL-CARD", criteria: "CRITERIA" });
   const card = buildInjection(readResearchFile(researchPath), 1024 * 1024);
   assert.ok(card.includes("Startup protocol"));
-  assert.ok(card.includes("Restate the goal"));
-  assert.ok(card.includes("ONE batch"));
+  assert.ok(card.includes("Formulate the goal completely"));
+  assert.ok(card.includes("rounds until the formulation is complete"));
 });
