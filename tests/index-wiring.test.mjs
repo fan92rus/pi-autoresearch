@@ -24,6 +24,7 @@ function fakePi() {
     tools,
     on: (name, handler) => handlers.push({ name, handler }),
     registerTool: (def) => tools.push(def),
+    registerCommand: () => {},
   };
 }
 

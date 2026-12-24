@@ -131,3 +131,25 @@ The extension MUST NOT run experiment commands on its own. The only command it m
 - GIVEN an active research with a measure command
 - WHEN finish verification runs it
 - THEN the command is killed at the 120-second timeout and the partial result is recorded
+
+### Requirement: Onboarding slash command
+
+The extension MUST register the slash command `research`. Without arguments it notifies the current loop status (or that no research file exists) together with the start/loop/finish how-to. With a goal argument and no research file it queues a follow-up message instructing the agent to start the loop and follow the protocol. An already active, finish-pending or finished loop MUST NOT be restarted by the command.
+
+#### Scenario: No arguments show status and how-to
+
+- GIVEN any state of `.auto/research.md` (including absent)
+- WHEN the user runs `/research` with no arguments
+- THEN the command notifies the status (or "no active research file") together with the how-to
+
+#### Scenario: Goal kicks off a new loop
+
+- GIVEN no research file exists
+- WHEN the user runs `/research <goal>`
+- THEN a follow-up message is queued telling the agent to call `research_start` with the goal and follow the loop and finish protocol
+
+#### Scenario: Existing loop is not restarted
+
+- GIVEN `.auto/research.md` with status active, finish-pending or finished
+- WHEN the user runs `/research <goal>`
+- THEN no kickoff message is sent and the command notifies the current status instead

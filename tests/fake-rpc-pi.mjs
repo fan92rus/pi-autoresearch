@@ -160,6 +160,7 @@ async function runResearchLoopScenario() {
   const piShim = {
     on: (name, handler) => handlers.push({ name, handler }),
     registerTool: (def) => tools.push(def),
+    registerCommand: () => {},
   };
   researchLoop(piShim);
   const hook = handlers.find((h) => h.name === "before_agent_start");

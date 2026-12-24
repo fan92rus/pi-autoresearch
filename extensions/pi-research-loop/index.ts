@@ -12,6 +12,7 @@ import * as path from "node:path";
 import { readResearchFile, buildInjection } from "./research-file.ts";
 import { registerLoopTools } from "./tools.ts";
 import { registerFinishTool } from "./finish.ts";
+import { registerResearchCommand } from "./command.ts";
 
 /** Per-turn injection budget (design.md "Wiring"). */
 const INJECTION_BUDGET_BYTES = 16 * 1024;
@@ -21,6 +22,8 @@ export default function researchLoopExtension(pi: ExtensionAPI): void {
   registerLoopTools(pi);
   // Increment #3: finish_research two-call gate (design.md "Wiring").
   registerFinishTool(pi);
+  // Owner request: /research onboarding + kickoff command.
+  registerResearchCommand(pi);
 
   pi.on("before_agent_start", async (event, ctx) => {
     const researchPath = path.join(ctx.cwd, ".auto", "research.md");
