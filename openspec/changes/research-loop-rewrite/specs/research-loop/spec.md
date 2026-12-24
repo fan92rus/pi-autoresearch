@@ -289,7 +289,7 @@ The extension MUST NOT run experiment commands on its own. The only command it m
 
 ### Requirement: Onboarding slash command
 
-The extension MUST register the slash command `research`. Without arguments it notifies the current loop status (or that no research file exists) together with the start/loop/finish how-to. With a goal argument and no research file it queues a follow-up message instructing the agent to start the loop and follow the protocol. An already active, finish-pending or finished loop MUST NOT be restarted by the command.
+The extension MUST register the slash command `research`. Without arguments it notifies the current loop status (or that no research file exists) together with the how-to. With a goal and no research file it queues a follow-up telling the agent to start the loop and follow the protocol. An already active, finish-pending or finished loop MUST NOT be restarted. The argument `stop` terminates the loop by user instruction.
 
 #### Scenario: No arguments show status and how-to
 
@@ -308,3 +308,9 @@ The extension MUST register the slash command `research`. Without arguments it n
 - GIVEN `.auto/research.md` with status active, finish-pending or finished
 - WHEN the user runs `/research <goal>`
 - THEN no kickoff message is sent and the command notifies the current status instead
+
+#### Scenario: Stop terminates the loop by user instruction
+
+- GIVEN `.auto/research.md` with status active or finish-pending
+- WHEN the user runs `/research stop`
+- THEN the status becomes finished, a decision note records the stop, and the tools become inert

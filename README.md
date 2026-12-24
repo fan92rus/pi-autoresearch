@@ -47,7 +47,8 @@ automatic keep/discard git commits) was removed in favour of this minimal loop.
 - **Finish gate.** The first `finish_research` call runs the measure command (120s timeout)
   and returns a verification prompt (goal, criteria, the notes with open/closed markers,
   measurement result); the second call finishes the research with a final report. Research
-  tools are inert afterwards.
+  tools are inert afterwards. `/research stop` ends the loop immediately by user instruction
+  (terminal status plus a stop decision note, no measure run).
 - **No git, no autonomous execution.** The extension never runs git and never starts
   experiments on its own.
 

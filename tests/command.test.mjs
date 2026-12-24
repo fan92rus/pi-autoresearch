@@ -11,6 +11,7 @@ import {
 } from "../extensions/pi-research-loop/command.ts";
 import {
   createResearchFile,
+  readResearchFile,
   setStatus,
 } from "../extensions/pi-research-loop/research-file.ts";
 
@@ -116,4 +117,48 @@ test("finished loop points to research_start", async () => {
   assert.equal(notifies.length, 1);
   assert.match(notifies[0].msg, /finished/);
   assert.match(notifies[0].msg, /research_start/);
+});
+
+// ---------------------------------------------------------------------------
+// /research stop — terminate the loop by user instruction
+// ---------------------------------------------------------------------------
+
+test("/research stop with no research reports nothing to stop", async () => {
+  const dir = tmpProject();
+  const { commands, notifies, sent, pi } = shim();
+  registerResearchCommand(pi);
+  await commands[0].def.handler("stop", makeCtx(dir, notifies));
+  assert.equal(sent.length, 0, "stop must not kick off a kickoff message");
+  assert.equal(notifies.length, 1);
+  assert.match(notifies[0].msg, /No active research to stop/);
+});
+
+test("/research stop terminates an active loop and records a stop note", async () => {
+  const dir = tmpProject();
+  const researchPath = path.join(dir, ".auto", "research.md");
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  const { commands, notifies, sent, pi } = shim();
+  registerResearchCommand(pi);
+  await commands[0].def.handler("stop", makeCtx(dir, notifies));
+  assert.equal(sent.length, 0);
+  const state = readResearchFile(researchPath);
+  assert.equal(state.status, "finished", "stop must set the terminal status");
+  const stopNote = state.notes.find((n) => n.kind === "decision" && /stopped by user/.test(n.text));
+  assert.ok(stopNote, "a decision note must record the stop");
+  assert.match(notifies[0].msg, /stopped by user/);
+  assert.ok(notifies[0].msg.includes(stopNote.id));
+});
+
+test("/research stop on a finished loop reports already finished", async () => {
+  const dir = tmpProject();
+  const researchPath = path.join(dir, ".auto", "research.md");
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  setStatus(researchPath, "finished");
+  const before = fs.readFileSync(researchPath, "utf8");
+  const { commands, notifies, pi } = shim();
+  registerResearchCommand(pi);
+  await commands[0].def.handler("stop", makeCtx(dir, notifies));
+  assert.equal(notifies.length, 1);
+  assert.match(notifies[0].msg, /already finished/);
+  assert.equal(fs.readFileSync(researchPath, "utf8"), before, "stop on finished must not mutate");
 });

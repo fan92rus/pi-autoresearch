@@ -14,7 +14,7 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import * as path from "node:path";
 
-import { readResearchFile } from "./research-file.ts";
+import { appendNote, readResearchFile, setStatus } from "./research-file.ts";
 
 export const RESEARCH_COMMAND_NAME = "research";
 
@@ -27,16 +27,40 @@ export const RESEARCH_HOWTO = [
   "3. Review: note action=list / search / read; search covers closed notes by default.",
   "3b. Note lifecycle: when a vector is resolved (hypothesis confirmed or refuted), record the verdict (result/decision note referencing the id) and close the note — note(action=close, id, reason?); note(action=reopen, id) reverses it. list defaults to open notes (status filter open|closed|all).",
   "4. Finish: finish_research first call -> status finish-pending plus a verification prompt (the registered measure command re-runs, informative only); finish_research second call -> status finished, final report written, tools inert.",
+  "5. Stop: /research stop ends the loop now by user instruction (status finished, a decision note records the stop; no measure run, no final report). research_start then archives the stopped file and starts a new loop.",
   "After finish, research_start archives the finished file and starts a new loop.",
 ].join("\n");
 
 export function registerResearchCommand(pi: ExtensionAPI): void {
   pi.registerCommand(RESEARCH_COMMAND_NAME, {
-    description: "Research loop: show status and how-to, or kick off a new research goal",
+    description: "Research loop: show status and how-to, kick off a goal, or stop the loop (/research stop)",
     handler: async (args: string, ctx: ExtensionCommandContext) => {
       const goal = (args ?? "").trim();
       const researchPath = path.join(ctx.cwd, ".auto", "research.md");
       const state = readResearchFile(researchPath);
+
+      if (goal.toLowerCase() === "stop") {
+        if (state === null) {
+          ctx.ui.notify("No active research to stop.", "info");
+          return;
+        }
+        if (state.status === "finished") {
+          ctx.ui.notify("Research is already finished.", "info");
+          return;
+        }
+        // Record the stop while the file is still mutable, then terminate.
+        const noteId = appendNote(researchPath, {
+          kind: "decision",
+          text: "research stopped by user via /research stop",
+        });
+        setStatus(researchPath, "finished");
+        ctx.ui.notify(
+          `Research stopped by user (status: finished). Stop recorded as note ${noteId}; ` +
+            "tools are inert. research_start will archive the stopped file and start a new loop.",
+          "info",
+        );
+        return;
+      }
 
       if (goal === "") {
         const status = state === null ? "no active research file" : `status: ${state.status}`;
