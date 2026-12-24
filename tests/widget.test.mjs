@@ -30,7 +30,7 @@ function note(i, kind = "finding") {
 test("widget lines: header, one-line goal, last notes newest-first, measure", () => {
   const notes = [1, 2, 3, 4, 5].map((i) => note(i));
   const lines = buildResearchWidgetLines(state({ notes }));
-  assert.equal(lines[0], "research: active (notes 5, questions 0)");
+  assert.equal(lines[0], "research: active (notes 5 open, 0 closed, questions 0)");
   assert.equal(lines[1], "goal: Make the export pipeline faster");
   assert.equal(lines[2], "last notes:");
   assert.equal(lines[3], "  [n5] finding: note 5");
@@ -44,14 +44,27 @@ test("widget lines: header, one-line goal, last notes newest-first, measure", ()
 
 test("widget header counts question notes; status line mirrors it", () => {
   const st = state({ notes: [note(1, "question"), note(2, "finding"), note(3, "question")] });
-  assert.equal(buildResearchWidgetLines(st)[0], "research: active (notes 3, questions 2)");
-  assert.equal(buildResearchStatusLine(st), "research: active · notes 3 · questions 2");
+  assert.equal(buildResearchWidgetLines(st)[0], "research: active (notes 3 open, 0 closed, questions 2)");
+  assert.equal(buildResearchStatusLine(st), "research: active · notes 3 open/0 closed · questions 2");
+});
+
+test("widget counts open/closed notes and lists open notes only", () => {
+  const notes = [
+    { ...note(1), closed: true },
+    note(2),
+    { ...note(3, "question"), closed: true },
+  ];
+  const st = state({ notes });
+  const lines = buildResearchWidgetLines(st);
+  assert.equal(lines[0], "research: active (notes 1 open, 2 closed, questions 0)");
+  assert.deepEqual(lines.slice(3, 4), ["  [n2] finding: note 2"]);
+  assert.equal(buildResearchStatusLine(st), "research: active · notes 1 open/2 closed · questions 0");
 });
 
 test("widget without notes shows an explicit empty marker", () => {
   const lines = buildResearchWidgetLines(state());
   assert.deepEqual(lines, [
-    "research: active (notes 0, questions 0)",
+    "research: active (notes 0 open, 0 closed, questions 0)",
     "goal: Make the export pipeline faster",
     "last notes:",
     "  (none)",
@@ -79,5 +92,5 @@ test("maxNotes override caps the shown notes", () => {
 
 test("finish-pending state renders with its status in the header", () => {
   const lines = buildResearchWidgetLines(state({ status: "finish-pending" }));
-  assert.equal(lines[0], "research: finish-pending (notes 0, questions 0)");
+  assert.equal(lines[0], "research: finish-pending (notes 0 open, 0 closed, questions 0)");
 });

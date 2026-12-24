@@ -37,6 +37,10 @@ export interface Note {
   kind: NoteKind;
   /** Single-line note text. */
   text: string;
+  /** Closure state (owner approval 2026-12-24): true = closed resolved
+   *  vector; absent/false = open. Closed notes leave the card and the widget
+   *  but stay in the file and in note search. */
+  closed?: boolean;
 }
 
 export interface ResearchState {
@@ -54,10 +58,13 @@ export interface ResearchState {
   measureResult?: string;
 }
 
-const NOTE_LINE = /^- \[(n\d+)\] \(([^)]+)\) ([a-z]+): (.*)$/;
+// The optional ` closed` token carries the note closure state; lines without
+// it stay open, so pre-closure files parse and round-trip unchanged.
+const NOTE_LINE = /^- \[(n\d+)\] \(([^)]+)\) ([a-z]+)( closed)?: (.*)$/;
 
 function noteLine(note: Note): string {
-  return `- [${note.id}] (${note.timestamp}) ${note.kind}: ${note.text}`;
+  const closure = note.closed ? " closed" : "";
+  return `- [${note.id}] (${note.timestamp}) ${note.kind}${closure}: ${note.text}`;
 }
 
 /**
@@ -132,11 +139,13 @@ export function parseResearchFile(text: string): ResearchState {
       if (line.trim() === "") continue;
       const m = NOTE_LINE.exec(line);
       if (!m) throw new Error(`research file: malformed note line: ${line}`);
-      const [, id, timestamp, kind, text] = m;
+      const [, id, timestamp, kind, closure, text] = m;
       if (!(NOTE_KINDS as readonly string[]).includes(kind)) {
         throw new Error(`research file: unknown note kind '${kind}'`);
       }
-      notes.push({ id, timestamp, kind: kind as NoteKind, text });
+      const note: Note = { id, timestamp, kind: kind as NoteKind, text };
+      if (closure) note.closed = true;
+      notes.push(note);
     }
   }
   if (status === null) throw new Error("research file: missing 'status:' line");
@@ -217,7 +226,10 @@ export function appendNote(
   if (!(NOTE_KINDS as readonly string[]).includes(input.kind)) {
     throw new Error(`unknown note kind '${input.kind}'`);
   }
-  if (input.text.includes("\n")) {
+  // Reject every line terminator, not just \n: a lone \r / U+2028 / U+2029
+  // would pass the NOTE_LINE regex (`.` excludes them) and corrupt the file
+  // (review blocker, 2026-12-24).
+  if (/[\r\n\u2028\u2029]/.test(input.text)) {
     throw new Error("note text must be a single line");
   }
   let maxId = 0;
@@ -229,6 +241,29 @@ export function appendNote(
   state.notes.push({ id, timestamp: new Date().toISOString(), kind: input.kind, text: input.text });
   fs.writeFileSync(researchPath, serializeResearchFile(state), "utf8");
   return id;
+}
+
+/**
+ * Close or reopen one note (owner approval 2026-12-24: note closure). Closed
+ * notes leave the goal card and the widget but stay in the file and in note
+ * search. Only finished refuses (same rule as appendNote; finish-pending stays
+ * mutable); unknown ids and no-op transitions throw so a mistaken call is
+ * visible, not silent.
+ */
+export function setNoteClosed(researchPath: string, id: string, closed: boolean): void {
+  const state = readResearchFile(researchPath);
+  if (!state) throw new Error(`research file not found: ${researchPath}`);
+  if (state.status === "finished") {
+    throw new Error("research is finished; notes are inert");
+  }
+  const note = state.notes.find((n) => n.id === id);
+  if (!note) throw new Error(`note '${id}' not found`);
+  if ((note.closed === true) === closed) {
+    throw new Error(`note '${id}' is already ${closed ? "closed" : "open"}`);
+  }
+  if (closed) note.closed = true;
+  else delete note.closed;
+  fs.writeFileSync(researchPath, serializeResearchFile(state), "utf8");
 }
 
 /**
@@ -344,11 +379,14 @@ export function buildInjection(state: ResearchState, budgetBytes: number): strin
     "2. Before asking anything, close every point you can verify yourself: environment details, repo/code artifacts, prior work, docs, runs. Keep the sweep scoped (the repo, the workspace, project docs, known dirs) — never scan filesystem roots or whole drives (`find /`, `find C:`); no whole-disk scans. Record each closure as a finding or decision note and refine the formulation (research_start) with the discovered facts. Never ask the owner about something you can verify yourself. Reserve the question note kind for owner questions and headless assumptions; internal clarifications are finding or decision notes.",
     "3. Only then ask the owner what remains — in rounds until the formulation is complete (no cap on rounds; record each round's questions and answers as notes). No answer arrives (headless) — record each assumption as a question note and proceed.",
     "4. Fix the complete formulation: research_start again (refines the active file, audit note appended). Never rewrite .auto/research.md by hand: formulation changes go through research_start refinement (audit note) and notes through note add, so the formulation history stays intact.",
+    "## Note lifecycle",
+    "When a vector is resolved (hypothesis confirmed or refuted): record the verdict as a result or decision note referencing the id, then close the note — note(action=close, id, reason?) appends the verdict when a reason is given. Closed notes leave this card and the widget but stay searchable (note search covers them by default; note list status=closed shows them; note action=reopen reverses a closure).",
   ].join("\n");
   let used = Buffer.byteLength(card, "utf8");
+  const openNotes = state.notes.filter((n) => !n.closed);
   const selected: Note[] = [];
-  for (let i = state.notes.length - 1; i >= 0; i -= 1) {
-    const note = state.notes[i];
+  for (let i = openNotes.length - 1; i >= 0; i -= 1) {
+    const note = openNotes[i];
     const headerCost = selected.length === 0 ? Buffer.byteLength("\n## Notes\n", "utf8") : 0;
     const cost = headerCost + Buffer.byteLength(`${noteLine(note)}\n`, "utf8");
     if (used + cost > budgetBytes) break;

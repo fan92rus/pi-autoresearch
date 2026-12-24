@@ -258,9 +258,9 @@ test("TUI surfaces follow the research file and clear on finish", async () => {
   assert.equal(ctx.widgets.length, 1);
   assert.equal(ctx.widgets[0].id, "research-loop");
   assert.ok(Array.isArray(ctx.widgets[0].value));
-  assert.match(ctx.widgets[0].value[0], /^research: active \(notes 0, questions 0\)$/);
+  assert.match(ctx.widgets[0].value[0], /^research: active \(notes 0 open, 0 closed, questions 0\)$/);
   assert.equal(ctx.statuses.length, 1);
-  assert.match(ctx.statuses[0].value, /^research: active · notes 0 · questions 0$/);
+  assert.match(ctx.statuses[0].value, /^research: active · notes 0 open\/0 closed · questions 0$/);
   setStatus(path.join(cwd, ".auto", "research.md"), "finished");
   await call(pi, "agent_settled", { aborted: false }, ctx);
   assert.equal(ctx.widgets[ctx.widgets.length - 1].value, undefined, "panel clears on finish");

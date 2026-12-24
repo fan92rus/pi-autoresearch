@@ -26,6 +26,10 @@ status: active
 - [n1] (2026-12-23T23:30:00Z) hypothesis: <текст>
 ```
 
+Строка заметки может нести опциональный токен закрытия (владелец 2026-12-24):
+`- [n1] (<ts>) hypothesis closed: <текст>`; строки без токена — open, файлы до введения
+токена парсятся без изменений (обратимость).
+
 - Заметки: `- [nN] (ISO ts) kind: text`, kinds: `hypothesis | finding | decision | question | result`.
 - Статус (`active | finish-pending | finished`) живёт в файле — переживает compaction и рестарт; отдельного state-файла нет.
 
@@ -34,6 +38,7 @@ status: active
 - `readResearchFile(path)`, `parseResearchFile(text)`, `serializeResearchFile(state)`
 - `createResearchFile(path, { goal, criteria, measureCommand })`
 - `appendNote(path, { kind, text }) → id`
+- `setNoteClosed(path, id, closed)` — closure-статус заметки (владелец 2026-12-24): строка заметки получает опциональный токен `closed`; файлы без токена парсятся как open (обратимость).
 - `setStatus(path, status)`
 - `archiveResearchFile(path, archiveDir)`
 - `buildInjection(state, budgetBytes)` — карточка цели целиком + последние заметки в пределах бюджета.

@@ -19,6 +19,7 @@ import {
   archiveResearchFile,
   buildInjection,
   refineResearchFile,
+  setNoteClosed,
 } from "../extensions/pi-research-loop/research-file.ts";
 
 function tmpProject() {
@@ -37,8 +38,9 @@ test("contract API: the design.md functions are exported", () => {
     archiveResearchFile,
     buildInjection,
     refineResearchFile,
+    setNoteClosed,
   };
-  assert.equal(Object.keys(fns).length, 9);
+  assert.equal(Object.keys(fns).length, 10);
   for (const [name, fn] of Object.entries(fns)) {
     assert.equal(typeof fn, "function", `${name} must be a function`);
   }
@@ -334,6 +336,81 @@ test("refineResearchFile guards: no-change, finish-pending, finished, missing fi
   assert.throws(() => refineResearchFile(researchPath, { goal: "g3" }), /finished/);
   const missing = path.join(path.dirname(researchPath), "nope.md");
   assert.throws(() => refineResearchFile(missing, { goal: "g" }), /not found/);
+});
+
+test("appendNote rejects every line terminator (CR, U+2028, U+2029), file unchanged", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  assert.throws(
+    () => appendNote(researchPath, { kind: "finding", text: "cr\rinside" }),
+    /single line/,
+  );
+  assert.throws(
+    () => appendNote(researchPath, { kind: "finding", text: "ls\u2028inside" }),
+    /single line/,
+  );
+  assert.throws(
+    () => appendNote(researchPath, { kind: "finding", text: "ps\u2029inside" }),
+    /single line/,
+  );
+  assert.equal(readResearchFile(researchPath).notes.length, 0, "refused adds must not append");
+});
+
+test("note closure: the closed token round-trips; legacy lines parse as open", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  appendNote(researchPath, { kind: "hypothesis", text: "open one" });
+  appendNote(researchPath, { kind: "finding", text: "closed one" });
+  setNoteClosed(researchPath, "n2", true);
+  const raw = fs.readFileSync(researchPath, "utf8");
+  assert.match(raw, /- \[n2\] \(\d{4}-\d{2}-\d{2}T[\d:.]+Z\) finding closed: closed one/);
+  const state = readResearchFile(researchPath);
+  assert.equal(state.notes[0].closed, undefined);
+  assert.equal(state.notes[1].closed, true);
+  assert.deepEqual(parseResearchFile(serializeResearchFile(state)), state);
+  // A legacy line without the token stays open.
+  const legacy = parseResearchFile(
+    [
+      "# Research Loop",
+      "status: active",
+      "## Goal",
+      "g",
+      "## Criteria",
+      "c",
+      "## Measure command",
+      "",
+      "## Notes",
+      "- [n1] (2026-12-23T00:00:00Z) finding: legacy",
+      "",
+    ].join("\n"),
+  );
+  assert.equal(legacy.notes[0].closed, undefined);
+});
+
+test("setNoteClosed guards: unknown id, no-op transitions, finished", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  appendNote(researchPath, { kind: "finding", text: "x" });
+  assert.throws(() => setNoteClosed(researchPath, "n9", true), /not found/);
+  setNoteClosed(researchPath, "n1", true);
+  assert.throws(() => setNoteClosed(researchPath, "n1", true), /already closed/);
+  setNoteClosed(researchPath, "n1", false);
+  assert.throws(() => setNoteClosed(researchPath, "n1", false), /already open/);
+  setNoteClosed(researchPath, "n1", true);
+  setStatus(researchPath, "finished");
+  assert.throws(() => setNoteClosed(researchPath, "n1", false), /finished/);
+});
+
+test("buildInjection lists open notes only and carries the lifecycle protocol", () => {
+  const { researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  appendNote(researchPath, { kind: "finding", text: "OPEN-NOTE" });
+  appendNote(researchPath, { kind: "finding", text: "CLOSED-NOTE" });
+  setNoteClosed(researchPath, "n2", true);
+  const card = buildInjection(readResearchFile(researchPath), 1024 * 1024);
+  assert.ok(card.includes("OPEN-NOTE"));
+  assert.ok(!card.includes("CLOSED-NOTE"), "closed notes leave the card");
+  assert.ok(card.includes("Note lifecycle"), "card carries the closure protocol");
 });
 
 test("goal card carries the startup protocol", () => {

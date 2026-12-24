@@ -36,12 +36,16 @@ automatic keep/discard git commits) was removed in favour of this minimal loop.
   and proceed), then fix the complete formulation —
   `research_start` while active refines the file and appends a decision audit note.
 - **Notes.** `- [nN] (timestamp) kind: text`, kinds: `hypothesis`, `finding`, `decision`,
-  `question`, `result`.
+  `question`, `result`. Notes carry a closure state: when a vector is resolved (hypothesis
+  confirmed or refuted) the agent records the verdict and closes the note — closed notes
+  leave the goal card and the widget but stay searchable.
 - **Tools.** `research_start` registers the goal (and refines it while active), `note` adds,
-  lists, reads and searches notes; `finish_research` closes the loop.
+  lists (open by default, status filter), reads, searches (covers closed by default),
+  closes and reopens notes; `finish_research` closes the loop.
 - **Finish gate.** The first `finish_research` call runs the measure command (120s timeout)
-  and returns a verification prompt (goal, criteria, open notes, measurement result); the
-  second call finishes the research with a final report. Research tools are inert afterwards.
+  and returns a verification prompt (goal, criteria, the notes with open/closed markers,
+  measurement result); the second call finishes the research with a final report. Research
+  tools are inert afterwards.
 - **No git, no autonomous execution.** The extension never runs git and never starts
   experiments on its own.
 

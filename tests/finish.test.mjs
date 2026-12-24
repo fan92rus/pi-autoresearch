@@ -18,6 +18,7 @@ import {
   appendNote,
   readResearchFile,
   setStatus,
+  setNoteClosed,
 } from "../extensions/pi-research-loop/research-file.ts";
 
 function tmpProject() {
@@ -39,6 +40,22 @@ function callFinish(dir) {
   const def = collectFinishTool();
   return def.execute("call-id", {}, undefined, undefined, { cwd: dir });
 }
+
+test("finish prompt counts open as unresolved and marks closed notes", async () => {
+  const { dir, researchPath } = tmpProject();
+  createResearchFile(researchPath, { goal: "g", criteria: "c" });
+  appendNote(researchPath, { kind: "finding", text: "open one" });
+  appendNote(researchPath, { kind: "finding", text: "closed one" });
+  setNoteClosed(researchPath, "n2", true);
+  const first = await callFinish(dir);
+  assert.notEqual(first.isError, true, `first call must succeed: ${JSON.stringify(first)}`);
+  const t1 = first.content[0].text;
+  assert.match(t1, /open \(unresolved\): 1, closed: 1/);
+  assert.match(t1, /CLOSED/, "closed notes carry the marker in the prompt");
+  const second = await callFinish(dir);
+  assert.notEqual(second.isError, true);
+  assert.match(second.content[0].text, /Notes recorded: 2 \(open 1, closed 1\)/);
+});
 
 function setupActiveResearch(extra) {
   const { dir, researchPath } = tmpProject();

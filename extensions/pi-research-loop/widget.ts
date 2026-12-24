@@ -26,7 +26,12 @@ function truncateLine(text: string, width: number): string {
 }
 
 function countQuestions(state: ResearchState): number {
-  return state.notes.filter((n) => n.kind === "question").length;
+  return state.notes.filter((n) => n.kind === "question" && !n.closed).length;
+}
+
+function noteCounts(state: ResearchState): { open: number; closed: number } {
+  const closed = state.notes.filter((n) => n.closed === true).length;
+  return { open: state.notes.length - closed, closed };
 }
 
 function shortNoteLine(note: Note): string {
@@ -41,16 +46,18 @@ export function buildResearchWidgetLines(
 ): string[] {
   const w = width > 0 ? width : WIDGET_LINE_WIDTH;
   const lines: string[] = [];
+  const counts = noteCounts(state);
   lines.push(
     truncateLine(
-      `research: ${state.status} (notes ${state.notes.length}, questions ${countQuestions(state)})`,
+      `research: ${state.status} (notes ${counts.open} open, ${counts.closed} closed, questions ${countQuestions(state)})`,
       w,
     ),
   );
   const goalFirst = state.goal.split("\n").find((l) => l.trim() !== "") ?? state.goal;
   lines.push(truncateLine(`goal: ${goalFirst}`, w));
   lines.push("last notes:");
-  const recent = state.notes.slice(-maxNotes).reverse();
+  const openNotes = state.notes.filter((n) => !n.closed);
+  const recent = openNotes.slice(-maxNotes).reverse();
   if (recent.length === 0) {
     lines.push(truncateLine("  (none)", w));
   } else {
@@ -64,5 +71,6 @@ export function buildResearchWidgetLines(
 
 /** Footer status line (setStatus); the panel carries the detail. */
 export function buildResearchStatusLine(state: ResearchState): string {
-  return `research: ${state.status} · notes ${state.notes.length} · questions ${countQuestions(state)}`;
+  const counts = noteCounts(state);
+  return `research: ${state.status} · notes ${counts.open} open/${counts.closed} closed · questions ${countQuestions(state)}`;
 }

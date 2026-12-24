@@ -256,6 +256,83 @@ test("note search returns matching notes with ids and timestamps, case-insensiti
   assert.notEqual(emptyQuery.isError, true, "an empty query is an empty success (Q-c)");
 });
 
+test("note close/reopen: transitions, list filters, search covers closed (closure)", async () => {
+  const { dir, researchPath } = setupActiveWithNotes(); // n1 hypothesis / n2 finding / n3 result
+  const closed = await callNote(dir, { action: "close", id: "n1", reason: "hypothesis refuted by probe" });
+  assert.notEqual(closed.isError, true, `close must succeed: ${JSON.stringify(closed)}`);
+  assert.match(
+    closed.content[0].text,
+    /^Closed n1 \(\d{4}-\d{2}-\d{2}T[\d:.]+Z\) hypothesis CLOSED: alpha hypothesis text\./,
+  );
+  assert.match(closed.content[0].text, /Verdict note n4 appended/, "reason appends a decision note");
+  const after = readResearchFile(researchPath);
+  assert.equal(after.notes[0].closed, true);
+  assert.equal(after.notes[3].kind, "decision");
+  assert.match(after.notes[3].text, /closure of n1: hypothesis refuted by probe/);
+  const listOpen = await callNote(dir, { action: "list" });
+  assert.ok(!listOpen.content[0].text.includes("n1 ("), "list defaults to open notes");
+  const listClosed = await callNote(dir, { action: "list", status: "closed" });
+  assert.match(
+    listClosed.content[0].text,
+    /n1 \(\d{4}-\d{2}-\d{2}T[\d:.]+Z\) hypothesis CLOSED: alpha hypothesis text/,
+  );
+  const search = await callNote(dir, { action: "search", query: "alpha" });
+  assert.match(
+    search.content[0].text,
+    /n1 \(\d{4}-\d{2}-\d{2}T[\d:.]+Z\) hypothesis CLOSED: alpha hypothesis text/,
+    "search covers closed notes by default",
+  );
+  const searchOpen = await callNote(dir, { action: "search", query: "alpha", status: "open" });
+  assert.ok(!searchOpen.content[0].text.includes("alpha hypothesis"), "status=open hides closed");
+  const again = await callNote(dir, { action: "close", id: "n1" });
+  assert.equal(again.isError, true, "double close errors");
+  const reopened = await callNote(dir, { action: "reopen", id: "n1" });
+  assert.match(reopened.content[0].text, /Reopened note n1/);
+  assert.equal(readResearchFile(researchPath).notes[0].closed, undefined);
+  const badFilter = await callNote(dir, { action: "list", status: "bogus" });
+  assert.equal(badFilter.isError, true, "an invalid status filter errors");
+  const noId = await callNote(dir, { action: "close" });
+  assert.equal(noId.isError, true, "close without an id errors");
+});
+
+test("note close rejects line terminators in reason before any write (blocker fix)", async () => {
+  const { dir, researchPath } = setupActiveWithNotes();
+  const before = fs.readFileSync(researchPath);
+  for (const reason of ["cr\rinside", "ls\u2028inside", "ps\u2029inside"]) {
+    const res = await callNote(dir, { action: "close", id: "n1", reason });
+    assert.equal(res.isError, true, `reason with ${JSON.stringify(reason)} must error`);
+    assert.deepEqual(
+      fs.readFileSync(researchPath),
+      before,
+      "a rejected reason must leave the file untouched",
+    );
+  }
+});
+
+test("note list status=all shows open and closed; finish-pending stays mutable", async () => {
+  const { dir, researchPath } = setupActiveWithNotes();
+  await callNote(dir, { action: "close", id: "n1" });
+  const all = await callNote(dir, { action: "list", status: "all" });
+  assert.match(all.content[0].text, /n1 \(\d{4}-\d{2}-\d{2}T[\d:.]+Z\) hypothesis CLOSED: alpha hypothesis text/);
+  assert.match(all.content[0].text, /n2 \(\d{4}-\d{2}-\d{2}T[\d:.]+Z\) finding: BETA finding text/);
+  setStatus(researchPath, "finish-pending");
+  const reopen = await callNote(dir, { action: "reopen", id: "n1" });
+  assert.notEqual(reopen.isError, true, "finish-pending stays mutable (setNoteClosed contract)");
+});
+
+test("note close/reopen on finished are inert; blank search query with invalid status errors", async () => {
+  const { dir, researchPath } = setupActiveWithNotes();
+  const blankBadStatus = await callNote(dir, { action: "search", query: "   ", status: "bogus" });
+  assert.equal(blankBadStatus.isError, true, "invalid status errors even on an empty query");
+  setStatus(researchPath, "finished");
+  const before = fs.readFileSync(researchPath);
+  const closed = await callNote(dir, { action: "close", id: "n1" });
+  const reopened = await callNote(dir, { action: "reopen", id: "n1" });
+  assert.equal(closed.isError, true, "close on finished must be inert");
+  assert.equal(reopened.isError, true, "reopen on finished must be inert");
+  assert.deepEqual(fs.readFileSync(researchPath), before, "inert calls must not mutate");
+});
+
 test("note on a finished research is inert: error, file unchanged (spec inert scenario)", async () => {
   const { dir, researchPath } = setupActiveWithNotes();
   setStatus(researchPath, "finished");

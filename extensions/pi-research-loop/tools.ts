@@ -29,6 +29,7 @@ import {
   createResearchFile,
   readResearchFile,
   refineResearchFile,
+  setNoteClosed,
 } from "./research-file.ts";
 
 /** Truncation width for the compact note list view (plan Q-b). */
@@ -52,7 +53,7 @@ function textResult(text: string, details: Record<string, unknown> = {}) {
 /** One note rendered as `n1 (timestamp) kind: text` (the stored line shape
  *  without the leading '- ' bullet). */
 function notePrefix(note: Note): string {
-  return `${note.id} (${note.timestamp}) ${note.kind}`;
+  return `${note.id} (${note.timestamp}) ${note.kind}${note.closed ? " CLOSED" : ""}`;
 }
 
 function noteLine(note: Note): string {
@@ -61,6 +62,22 @@ function noteLine(note: Note): string {
 
 function truncate(text: string, width: number): string {
   return text.length > width ? `${text.slice(0, width)}...` : text;
+}
+
+/** Validate an optional status filter; null means an invalid value. */
+function noteStatusFilter(
+  raw: unknown,
+  fallback: "open" | "all",
+): "open" | "closed" | "all" | null {
+  if (raw === undefined) return fallback;
+  if (typeof raw !== "string") return null;
+  const value = raw.toLowerCase();
+  return value === "open" || value === "closed" || value === "all" ? value : null;
+}
+
+function noteMatchesStatus(note: Note, filter: "open" | "closed" | "all"): boolean {
+  if (filter === "all") return true;
+  return filter === "closed" ? note.closed === true : note.closed !== true;
 }
 
 /** Register the research_start and note tools (names pinned by spec and README). */
@@ -195,11 +212,22 @@ export function registerLoopTools(pi: ExtensionAPI): void {
     description:
       "Work the notes log of the current research. Actions: add (append a note with " +
       "kind and single-line text; the note gets an id and a timestamp), list (compact " +
-      "view: id, kind, timestamp, text truncated at 80 chars), read (one note by id, " +
-      "full text), search (case-insensitive substring over note text and kind; matching " +
-      "notes with ids and timestamps). Inert after the research is finished.",
+      "view: id, kind, timestamp, text truncated at 80 chars; status filter open|closed|" +
+      "all, default open), read (one note by id, full text), search (case-insensitive " +
+      "substring over note text and kind; covers closed notes by default, optional status " +
+      "filter), close (mark a note closed when its vector is resolved; optional reason " +
+      "appends a decision note referencing the id), reopen (reverse a closure). Inert " +
+      "after the research is finished.",
     parameters: Type.Object({
-      action: Type.String({ description: "One of: add, list, read, search." }),
+      action: Type.String({ description: "One of: add, list, read, search, close, reopen." }),
+      status: Type.Optional(
+        Type.String({
+          description: "Status filter: list default open, search default all; one of open, closed, all.",
+        }),
+      ),
+      reason: Type.Optional(
+        Type.String({ description: "Single-line closure reason for close (appended as a decision note)." }),
+      ),
       kind: Type.Optional(
         Type.String({ description: "Note kind for add: hypothesis, finding, decision, question, result." }),
       ),
@@ -259,13 +287,24 @@ export function registerLoopTools(pi: ExtensionAPI): void {
             );
           }
           case "list": {
-            if (state.notes.length === 0) {
-              return textResult("No notes yet. Add one with note(action=add).", { count: 0 });
+            const filter = noteStatusFilter(params.status, "open");
+            if (filter === null) {
+              return errorResult(
+                `note list status must be one of open, closed, all (got '${String(params.status)}').`,
+              );
             }
-            const lines = state.notes.map(
+            const visible = state.notes.filter((n) => noteMatchesStatus(n, filter));
+            if (visible.length === 0) {
+              const label = filter === "all" ? "" : `${filter} `;
+              return textResult(`No ${label}notes. Add one with note(action=add).`, {
+                count: 0,
+                status: filter,
+              });
+            }
+            const lines = visible.map(
               (n) => `${notePrefix(n)}: ${truncate(n.text, LIST_TEXT_WIDTH)}`,
             );
-            return textResult(lines.join("\n"), { count: state.notes.length });
+            return textResult(lines.join("\n"), { count: visible.length, status: filter });
           }
           case "read": {
             if (typeof params.id !== "string" || params.id === "") {
@@ -290,23 +329,89 @@ export function registerLoopTools(pi: ExtensionAPI): void {
               return errorResult("note search requires a query string.");
             }
             const query = params.query;
+            // Validate the status filter first: an invalid filter is an error
+            // even when the query is empty (review minor, 2026-12-24).
+            const filter = noteStatusFilter(params.status, "all");
+            if (filter === null) {
+              return errorResult(
+                `note search status must be one of open, closed, all (got '${String(params.status)}').`,
+              );
+            }
             // Q-c: an empty query is an empty success; Q-b: case-insensitive
             // substring over note text and kind.
             if (query.trim() === "") {
-              return textResult("(no matches)", { count: 0, query });
+              return textResult("(no matches)", { count: 0, query, status: filter });
             }
             const needle = query.toLowerCase();
             const matches = state.notes.filter(
-              (n) => n.text.toLowerCase().includes(needle) || n.kind.toLowerCase().includes(needle),
+              (n) =>
+                noteMatchesStatus(n, filter) &&
+                (n.text.toLowerCase().includes(needle) || n.kind.toLowerCase().includes(needle)),
             );
             if (matches.length === 0) {
-              return textResult("(no matches)", { count: 0, query });
+              return textResult("(no matches)", { count: 0, query, status: filter });
             }
-            return textResult(matches.map(noteLine).join("\n"), { count: matches.length, query });
+            return textResult(matches.map(noteLine).join("\n"), {
+              count: matches.length,
+              query,
+              status: filter,
+            });
+          }
+          case "close": {
+            if (typeof params.id !== "string" || params.id === "") {
+              return errorResult(
+                "note close requires an id, e.g. n3. Use note(action=list) to see the ids.",
+              );
+            }
+            if (params.reason !== undefined && typeof params.reason !== "string") {
+              return errorResult("note close reason must be a string when provided.");
+            }
+            // Validate before any write: a rejected reason must leave the file
+            // untouched. All line terminators, not just \n (review blocker).
+            if (typeof params.reason === "string" && /[\r\n\u2028\u2029]/.test(params.reason)) {
+              return errorResult("note close reason must be a single line.");
+            }
+            try {
+              setNoteClosed(researchPath, params.id, true);
+            } catch (err) {
+              return errorResult(messageOf(err));
+            }
+            let verdictNote: string | null = null;
+            if (typeof params.reason === "string" && params.reason.trim() !== "") {
+              verdictNote = appendNote(researchPath, {
+                kind: "decision",
+                text: `closure of ${params.id}: ${params.reason.trim()}`,
+              });
+            }
+            const closedNote = readResearchFile(researchPath)?.notes.find(
+              (n) => n.id === params.id,
+            );
+            return textResult(
+              [
+                closedNote
+                  ? `Closed ${notePrefix(closedNote)}: ${truncate(closedNote.text, LIST_TEXT_WIDTH)}.`
+                  : `Closed note ${params.id}.`,
+                ...(verdictNote ? [`Verdict note ${verdictNote} appended (decision).`] : []),
+              ].join("\n"),
+              { id: params.id, closed: true, verdictNote },
+            );
+          }
+          case "reopen": {
+            if (typeof params.id !== "string" || params.id === "") {
+              return errorResult(
+                "note reopen requires an id, e.g. n3. Use note(action=list) to see the ids.",
+              );
+            }
+            try {
+              setNoteClosed(researchPath, params.id, false);
+            } catch (err) {
+              return errorResult(messageOf(err));
+            }
+            return textResult(`Reopened note ${params.id}.`, { id: params.id, closed: false });
           }
           default:
             return errorResult(
-              `Unknown action '${String(params.action)}'. Expected one of: add, list, read, search.`,
+              `Unknown action '${String(params.action)}'. Expected one of: add, list, read, search, close, reopen.`,
             );
         }
       } catch (err) {

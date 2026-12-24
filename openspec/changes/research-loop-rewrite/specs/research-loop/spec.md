@@ -81,7 +81,7 @@ When a research is active or finish-pending the extension MUST surface the loop 
 
 ### Requirement: Note log
 
-The extension MUST provide a `note` tool with actions `add`, `list`, `read` and `search`. Notes are appended with an id and a timestamp; kinds: hypothesis, finding, decision, question, result.
+The extension MUST provide a `note` tool with actions `add`, `list`, `read`, `search`, `close` and `reopen`. Notes are appended with an id and a timestamp; kinds: hypothesis, finding, decision, question, result.
 
 #### Scenario: Add appends a note
 
@@ -105,7 +105,39 @@ The extension MUST provide a `note` tool with actions `add`, `list`, `read` and 
 
 - GIVEN notes exist
 - WHEN `note(action=list)` is called
-- THEN every note is shown as id, kind, timestamp and truncated text
+- THEN the notes matching the status filter (open by default) are shown as id, kind, timestamp and truncated text
+
+### Requirement: Note closure
+
+The `note` tool MUST provide closure actions (`close`, `reopen`); notes carry an open
+(default) or closed state. Closing an unknown id, a no-op transition or a finished
+research MUST be refused. The goal card and the widget MUST list open notes only;
+note search MUST cover closed notes by default.
+
+#### Scenario: Closing a resolved note
+- **GIVEN** an active research with an open hypothesis note `n1`
+- **WHEN** the agent calls `note action=close` with id `n1`
+- **THEN** the note is marked closed in the file and the goal card and widget no longer list it
+
+#### Scenario: Verdict note records the closure reason
+- **GIVEN** an active research with an open hypothesis note `n1`
+- **WHEN** the agent closes `n1` with a reason (the vector was resolved: hypothesis confirmed or refuted)
+- **THEN** a decision note referencing `n1` stores the reason and the note is closed
+
+#### Scenario: Search covers closed notes
+- **GIVEN** a closed note `n1`
+- **WHEN** the agent calls `note action=search` with a query matching `n1`
+- **THEN** the match is returned with a CLOSED marker (search covers open and closed by default)
+
+#### Scenario: List filters by status
+- **GIVEN** open and closed notes
+- **WHEN** the agent calls `note action=list` without a status filter
+- **THEN** only open notes are shown; `status=closed` shows only closed notes and `status=all` shows both
+
+#### Scenario: Reopen reverses a closure
+- **GIVEN** a closed note `n1`
+- **WHEN** the agent calls `note action=reopen` with id `n1`
+- **THEN** the note is open again and reappears in the card and the widget
 
 ### Requirement: Session-start goal card
 
@@ -160,7 +192,7 @@ While a research is active, the goal reminder (goal card plus recent notes) MUST
 
 ### Requirement: Finish double-call gate
 
-`finish_research` MUST NOT finish on the first call while active: it MUST set `status: finish-pending` and return a verification prompt containing the goal, the criteria, the open notes summary and the measurement result. The second call MUST finish the research: `status: finished`, a final report section, and research tools inert afterwards.
+`finish_research` MUST NOT finish on the first call while active: it MUST set `status: finish-pending` and return a verification prompt containing the goal, the criteria, the notes summary (open and closed with markers; open notes counted as unresolved vectors) and the measurement result. The second call MUST finish the research: `status: finished`, a final report section, and research tools inert afterwards.
 
 #### Scenario: First call verifies, does not finish
 

@@ -21,7 +21,7 @@ import { Type } from "@sinclair/typebox";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import type { ResearchState } from "./research-file.ts";
+import type { Note, ResearchState } from "./research-file.ts";
 import { readResearchFile, setStatus, setMeasureResult } from "./research-file.ts";
 import type { MeasureResult } from "./measure.ts";
 import { runMeasureCommand } from "./measure.ts";
@@ -85,12 +85,16 @@ function formatMeasureResult(result: MeasureResult): string {
   return neutralizeStructuralLines(parts.join("\n"));
 }
 
-/** Call 1 return: the verification prompt (goal, criteria, open notes, measure). */
+/** Call 1 return: the verification prompt (goal, criteria, notes, measure). */
 function buildVerificationPrompt(state: ResearchState, measureText: string | null): string {
+  const renderNote = (n: Note): string =>
+    `- [${n.id}] (${n.timestamp}) ${n.kind}${n.closed ? " CLOSED" : ""}: ${n.text}`;
+  const openCount = state.notes.filter((n) => !n.closed).length;
   const notes =
     state.notes.length === 0
-      ? "(no open notes)"
-      : state.notes.map((n) => `- [${n.id}] (${n.timestamp}) ${n.kind}: ${n.text}`).join("\n");
+      ? "(no notes)"
+      : `open (unresolved): ${openCount}, closed: ${state.notes.length - openCount}\n` +
+        state.notes.map(renderNote).join("\n");
   return [
     "Finish verification — call 1 of 2.",
     "",
@@ -103,7 +107,7 @@ function buildVerificationPrompt(state: ResearchState, measureText: string | nul
     "## Criteria",
     state.criteria,
     "",
-    "## Open notes",
+    "## Notes (open = unresolved vectors)",
     notes,
     "",
     "## Measure result",
@@ -127,7 +131,7 @@ function buildFinalReport(state: ResearchState): string {
     "## Final report",
     "",
     "Confirmed by double call (finish-pending -> finished).",
-    `Notes recorded: ${state.notes.length}.`,
+    `Notes recorded: ${state.notes.length} (open ${state.notes.filter((n) => !n.closed).length}, closed ${state.notes.filter((n) => n.closed === true).length}).`,
     "",
     "Goal:",
     state.goal,
@@ -154,7 +158,7 @@ export function registerFinishTool(pi: ExtensionAPI): void {
     description:
       "Close the current research through the two-call finish gate. First call (status active): " +
       "runs the registered measure command (120s timeout) and returns a verification prompt " +
-      "(goal, criteria, open notes, measure result), setting status finish-pending. Second call: " +
+      "(goal, criteria, notes with open/closed state, measure result), setting status finish-pending. Second call: " +
       "finishes the research (status finished), appends the final report, and research tools " +
       "become inert.",
     parameters: Type.Object({}),
