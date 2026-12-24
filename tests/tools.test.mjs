@@ -400,3 +400,110 @@ test("note refuses a missing or unknown action", async () => {
   assert.equal(badAction.isError, true, "an unknown action must be an error");
   assert.equal(readResearchFile(dir + "/.auto/research.md").notes.length, 3, "refused actions must not mutate");
 });
+
+// ---------------------------------------------------------------------------
+// ask_owner (blocking question to the owner: select options or free input)
+// ---------------------------------------------------------------------------
+
+function fakeCtx(overrides = {}) {
+  return {
+    hasUI: true,
+    ui: {
+      select: async () => undefined,
+      input: async () => undefined,
+      ...overrides,
+    },
+  };
+}
+
+function callAsk(ctx, params) {
+  return findTool("ask_owner").execute("call-id", params, undefined, undefined, ctx);
+}
+
+test("ask_owner reports no-ui when there is no interactive UI (headless fallback)", async () => {
+  const result = await callAsk({ hasUI: false, ui: { select: async () => "x", input: async () => "y" } }, {
+    question: "which database?",
+  });
+  assert.notEqual(result.isError, true, `no-ui must be a soft report, not an error: ${JSON.stringify(result)}`);
+  assert.equal(result.details.asked, false);
+  assert.equal(result.details.reason, "no-ui");
+});
+
+test("ask_owner with options uses select and returns the picked answer", async () => {
+  let seenTitle = null;
+  let seenOptions = null;
+  const ctx = fakeCtx({ select: async (title, options) => {
+    seenTitle = title;
+    seenOptions = options;
+    return "beta";
+  } });
+  const result = await callAsk(ctx, { question: "pick one", options: ["alpha", "beta"] });
+  assert.notEqual(result.isError, true);
+  assert.equal(seenTitle, "pick one");
+  assert.deepEqual(seenOptions, ["alpha", "beta"]);
+  assert.equal(result.details.mode, "select");
+  assert.equal(result.details.answer, "beta");
+  assert.match(result.content[0].text, /select.*beta/);
+});
+
+test("ask_owner without options uses input and returns the typed text", async () => {
+  let calledSelect = false;
+  let seenPlaceholder = null;
+  const ctx = fakeCtx({
+    select: async () => {
+      calledSelect = true;
+      return "should-not-happen";
+    },
+    input: async (_title, placeholder) => {
+      seenPlaceholder = placeholder;
+      return "typed answer";
+    },
+  });
+  const result = await callAsk(ctx, { question: "free text?", placeholder: "hint" });
+  assert.notEqual(result.isError, true);
+  assert.equal(calledSelect, false, "input mode must not call select");
+  assert.equal(seenPlaceholder, "hint");
+  assert.equal(result.details.mode, "input");
+  assert.equal(result.details.answer, "typed answer");
+});
+
+test("ask_owner reports cancellation when the owner dismisses the dialog", async () => {
+  const ctx = fakeCtx({ select: async () => undefined });
+  const result = await callAsk(ctx, { question: "pick", options: ["a", "b"] });
+  assert.notEqual(result.isError, true);
+  assert.equal(result.details.asked, true);
+  assert.equal(result.details.cancelled, true);
+});
+
+test("ask_owner refuses an empty question", async () => {
+  const result = await callAsk(fakeCtx(), { question: "   " });
+  assert.equal(result.isError, true, "an empty question must be an error");
+});
+
+test("ask_owner treats an empty options array as free text (input path)", async () => {
+  let calledSelect = false;
+  const ctx = fakeCtx({
+    select: async () => {
+      calledSelect = true;
+      return "should-not-happen";
+    },
+    input: async () => "typed",
+  });
+  const result = await callAsk(ctx, { question: "q", options: [] });
+  assert.notEqual(result.isError, true);
+  assert.equal(calledSelect, false, "empty options must fall to the input path");
+  assert.equal(result.details.mode, "input");
+});
+
+test("ask_owner reports cancellation in input mode too", async () => {
+  const ctx = fakeCtx({ input: async () => undefined });
+  const result = await callAsk(ctx, { question: "free?" });
+  assert.notEqual(result.isError, true);
+  assert.equal(result.details.cancelled, true);
+  assert.equal(result.details.mode, "input");
+});
+
+test("ask_owner refuses a missing question", async () => {
+  const result = await callAsk(fakeCtx(), {});
+  assert.equal(result.isError, true, "a missing question must be an error");
+});

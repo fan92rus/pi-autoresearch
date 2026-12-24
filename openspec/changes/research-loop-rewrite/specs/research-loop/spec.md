@@ -149,6 +149,33 @@ note search MUST cover closed notes by default.
 - **WHEN** the agent closes `n1` with a whitespace-only reason
 - **THEN** the call errors and the research file is unchanged
 
+### Requirement: Blocking owner questions (ask_owner)
+
+The extension MUST register an `ask_owner` tool that asks the owner a blocking question and
+waits for the answer. Non-empty `options` select one answer (select dialog); omitted or empty
+`options` take free text (input dialog). With no interactive UI it reports that no answer can
+be obtained instead of blocking. An empty question is refused.
+
+#### Scenario: Empty options fall back to free text
+- **GIVEN** an interactive session
+- **WHEN** the agent calls `ask_owner` with an empty `options` array
+- **THEN** the input dialog is shown (select is not used) and the typed text is the answer
+
+#### Scenario: Options produce a select dialog
+- **GIVEN** an interactive session
+- **WHEN** the agent calls `ask_owner` with a question and `options`
+- **THEN** a blocking select dialog is shown and the returned answer is the chosen option
+
+#### Scenario: No options produce a free-text input
+- **GIVEN** an interactive session
+- **WHEN** the agent calls `ask_owner` with a question and no `options`
+- **THEN** a blocking input dialog is shown and the returned answer is the typed text
+
+#### Scenario: Headless reports no answer
+- **GIVEN** a session without an interactive UI
+- **WHEN** the agent calls `ask_owner`
+- **THEN** the tool reports that no answer can be obtained (no blocking) so the agent records an assumption
+
 ### Requirement: Session-start goal card
 
 When a research is active, the goal card MUST enter the system prompt exactly once per session — on the first turn after the research became active (including a mid-session `research_start`) — so the agent knows the goal from the start. Later turns of the same session MUST NOT repeat the card; continuity is carried by conversation history and idle nudges.

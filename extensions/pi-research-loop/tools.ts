@@ -11,6 +11,10 @@
  *
  * note works the notes log: add / list / read / search.
  *
+ * ask_owner asks the owner a blocking question: options -> select dialog, no
+ * options -> free-text input dialog; without an interactive UI it reports that
+ * and the agent falls back to recording an assumption as a question note.
+ *
  * Invariants: all file mutations go through the research-file.ts contract
  * API (I2 — this module never writes the research file directly); the path
  * is path.join(ctx.cwd, ".auto", "research.md"), identical to the index.ts
@@ -434,6 +438,82 @@ export function registerLoopTools(pi: ExtensionAPI): void {
         }
       } catch (err) {
         return errorResult(`note failed: ${messageOf(err)}`);
+      }
+    },
+  });
+
+  pi.registerTool({
+    name: "ask_owner",
+    label: "Ask owner",
+    description:
+      "Ask the owner a blocking question and wait for the answer. Provide options to make " +
+      "the owner pick one (select dialog); omit options to let the owner type free text " +
+      "(input dialog). Without an interactive UI (headless / print mode) the question cannot " +
+      "be asked blocking: the tool reports that and the agent should record an assumption as " +
+      "a question note and proceed.",
+    parameters: Type.Object({
+      question: Type.String({ description: "The question shown to the owner." }),
+      options: Type.Optional(
+        Type.Array(Type.String(), {
+          description:
+            "Answer options; when present (non-empty) the owner selects one. An empty array or " +
+            "omission means free text.",
+        }),
+      ),
+      placeholder: Type.Optional(
+        Type.String({
+          description: "Placeholder for the free-text input (ignored when options are given).",
+        }),
+      ),
+    }),
+    async execute(
+      _toolCallId,
+      params,
+      signal,
+      _onUpdate,
+      ctx: {
+        hasUI: boolean;
+        ui: {
+          select: (
+            title: string,
+            options: string[],
+            opts?: { signal?: AbortSignal },
+          ) => Promise<string | undefined>;
+          input: (
+            title: string,
+            placeholder?: string,
+            opts?: { signal?: AbortSignal },
+          ) => Promise<string | undefined>;
+        };
+      },
+    ) {
+      if (typeof params.question !== "string" || params.question.trim() === "") {
+        return errorResult("ask_owner requires a non-empty question string.");
+      }
+      const hasOptions = Array.isArray(params.options) && params.options.length > 0;
+      if (!ctx.hasUI) {
+        return textResult(
+          "No interactive UI in this mode; the question cannot be asked blocking. Record the " +
+            "question and your assumption as notes (headless fallback) and proceed.",
+          { asked: false, reason: "no-ui" },
+        );
+      }
+      try {
+        const mode = hasOptions ? "select" : "input";
+        // Forward the abort signal so a cancelled turn also aborts an open dialog.
+        const answer = hasOptions
+          ? await ctx.ui.select(params.question, params.options, { signal })
+          : await ctx.ui.input(params.question, params.placeholder ?? "", { signal });
+        if (answer === undefined) {
+          return textResult(
+            "The owner cancelled the question; no answer was given. Record an assumption as a " +
+              "question note if needed.",
+            { asked: true, cancelled: true, mode },
+          );
+        }
+        return textResult(`Owner answer (${mode}): ${answer}`, { asked: true, mode, answer });
+      } catch (err) {
+        return errorResult(`ask_owner failed: ${messageOf(err)}`);
       }
     },
   });

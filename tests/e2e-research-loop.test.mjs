@@ -89,11 +89,11 @@ function setupCycle() {
   };
 }
 
-test("entry registers the full tool surface (research_start, note, finish_research)", () => {
+test("entry registers the full tool surface (research_start, note, ask_owner, finish_research)", () => {
   const pi = fakePi();
   researchLoop(pi);
   const names = pi.tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["finish_research", "note", "research_start"]);
+  assert.deepEqual(names, ["ask_owner", "finish_research", "note", "research_start"]);
   for (const def of pi.tools) {
     assert.equal(typeof def.execute, "function");
     assert.ok(def.parameters, `${def.name} must declare a parameters schema`);

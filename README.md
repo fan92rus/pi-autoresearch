@@ -41,7 +41,9 @@ automatic keep/discard git commits) was removed in favour of this minimal loop.
   leave the goal card and the widget but stay searchable.
 - **Tools.** `research_start` registers the goal (and refines it while active), `note` adds,
   lists (open by default, status filter), reads, searches (covers closed by default),
-  closes and reopens notes; `finish_research` closes the loop.
+  closes and reopens notes; `ask_owner` asks the owner a blocking question (options -> select
+  dialog, no options -> free-text input; with no interactive UI it reports no-ui and the agent
+  records an assumption); `finish_research` closes the loop.
 - **Finish gate.** The first `finish_research` call runs the measure command (120s timeout)
   and returns a verification prompt (goal, criteria, the notes with open/closed markers,
   measurement result); the second call finishes the research with a final report. Research
