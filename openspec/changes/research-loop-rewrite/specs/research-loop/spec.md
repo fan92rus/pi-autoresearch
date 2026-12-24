@@ -50,6 +50,29 @@ The extension MUST provide a `note` tool with actions `add`, `list`, `read` and 
 - WHEN `note(action=list)` is called
 - THEN every note is shown as id, kind, timestamp and truncated text
 
+### Requirement: Session-start goal card
+
+When a research is active, the goal card MUST enter the system prompt exactly once per session — on the first turn after the research became active (including a mid-session `research_start`) — so the agent knows the goal from the start. Later turns of the same session MUST NOT repeat the card; continuity is carried by conversation history and idle nudges.
+
+#### Scenario: First turn carries the goal card
+
+- **GIVEN** an active `.auto/research.md` with a goal and criteria
+- **WHEN** the first turn of a session starts
+- **THEN** the system prompt ends with the goal card
+- **AND** the second turn of the same session appends nothing
+
+#### Scenario: A new loop re-injects once
+
+- **GIVEN** a session whose card was already injected once
+- **WHEN** the agent calls `research_start` for a new loop
+- **THEN** the next turn injects the new goal card exactly once
+
+#### Scenario: No card when finished or absent
+
+- **GIVEN** `.auto/research.md` is absent or `status: finished`
+- **WHEN** any turn starts
+- **THEN** nothing is appended to the system prompt
+
 ### Requirement: Idle reminder nudge
 
 While a research is active, the goal reminder (goal card plus recent notes) MUST be delivered only when the agent goes idle: on `agent_settled` after a run that used no research-loop tool, the extension queues a follow-up message carrying the goal card and a continue-or-finish instruction. Nudging is progress-aware and capped; see the scenarios.

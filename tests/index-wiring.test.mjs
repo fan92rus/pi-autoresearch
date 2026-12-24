@@ -63,16 +63,58 @@ test("index.ts exports a default function (pi entry)", () => {
   assert.equal(typeof researchLoop, "function");
 });
 
-test("entry registers the idle-nudge handlers and no per-turn injection hook", () => {
+test("entry registers the lifecycle handlers (one-time card + idle nudge)", () => {
   const pi = fakePi();
   researchLoop(pi);
-  for (const name of ["agent_start", "tool_execution_end", "agent_settled"]) {
+  for (const name of ["before_agent_start", "agent_start", "tool_execution_end", "agent_settled"]) {
     assert.ok(pi.handlers.some((h) => h.name === name), `${name} handler must be registered`);
   }
+});
+
+test("first turn of a session carries the goal card once", async () => {
+  const cwd = tmpProject();
+  startResearch(cwd);
+  const pi = fakePi();
+  researchLoop(pi);
+  const ctx = makeCtx(cwd, pi.notifies);
+  const first = await call(pi, "before_agent_start", { systemPrompt: "BASE" }, ctx);
+  assert.ok(first, "the first turn must carry the goal card");
+  assert.ok(first.systemPrompt.startsWith("BASE\n\n"));
+  assert.ok(first.systemPrompt.includes("Reduce p99 latency"));
+  const second = await call(pi, "before_agent_start", { systemPrompt: "BASE" }, ctx);
+  assert.equal(second, undefined, "the card must not repeat every turn");
+});
+
+test("no card when the research is finished or absent", async () => {
+  const cwd = tmpProject();
+  const researchPath = path.join(cwd, ".auto", "research.md");
+  startResearch(cwd);
+  setStatus(researchPath, "finished");
+  const pi = fakePi();
+  researchLoop(pi);
+  const ctx = makeCtx(cwd, pi.notifies);
+  assert.equal(await call(pi, "before_agent_start", { systemPrompt: "BASE" }, ctx), undefined);
+
+  const cwd2 = tmpProject();
+  const pi2 = fakePi();
+  researchLoop(pi2);
+  const ctx2 = makeCtx(cwd2, pi2.notifies);
+  assert.equal(await call(pi2, "before_agent_start", { systemPrompt: "BASE" }, ctx2), undefined);
+});
+
+test("research_start resets the one-time card", async () => {
+  const cwd = tmpProject();
+  startResearch(cwd);
+  const pi = fakePi();
+  researchLoop(pi);
+  const ctx = makeCtx(cwd, pi.notifies);
+  assert.ok(await call(pi, "before_agent_start", { systemPrompt: "BASE" }, ctx));
+  await call(pi, "tool_execution_end", { toolName: "research_start" }, ctx);
   assert.ok(
-    !pi.handlers.some((h) => h.name === "before_agent_start"),
-    "per-turn injection hook must be gone (owner clarification 2026-12-24)",
+    await call(pi, "before_agent_start", { systemPrompt: "BASE" }, ctx),
+    "a new loop must re-inject the card once",
   );
+  assert.equal(await call(pi, "before_agent_start", { systemPrompt: "BASE" }, ctx), undefined);
 });
 
 test("entry registers the finish_research tool (increment #3)", () => {

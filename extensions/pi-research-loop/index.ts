@@ -5,11 +5,14 @@
  * /research onboarding command (command.ts).
  *
  * Reminder model (owner clarification, 2026-12-24): the goal reminder is NOT
- * injected on every turn. It fires only when the agent goes idle: on
- * agent_settled after a run that used no research-loop tool, a bounded
- * follow-up nudge carries the goal card (autoresearch-style auto-resume with
- * an anti-chat-loop cap). A run that used a loop tool counts as progress and
- * resets the cap. The extension never runs git and never executes experiments.
+ * injected on every turn. The goal card enters the system prompt exactly once
+ * per session (first turn after the research became active, reset by a new
+ * research_start), so the agent knows the goal from the start. The reminder
+ * then fires only when the agent goes idle: on agent_settled after a run that
+ * used no research-loop tool, a bounded follow-up nudge carries the goal card
+ * (autoresearch-style auto-resume with an anti-chat-loop cap). A run that used
+ * a loop tool counts as progress and resets the cap. The extension never runs
+ * git and never executes experiments.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as fs from "node:fs";
@@ -33,6 +36,7 @@ type NudgeState = {
   runUsedLoopTool: boolean;
   idleNudges: number;
   exhaustedNotified: boolean;
+  cardInjected: boolean;
 };
 
 /** Per-session runtime state; ctx identity scopes it (no cross-session bleed). */
@@ -41,7 +45,7 @@ const nudgeState = new WeakMap<ExtensionContext, NudgeState>();
 function stateFor(ctx: ExtensionContext): NudgeState {
   let state = nudgeState.get(ctx);
   if (!state) {
-    state = { runUsedLoopTool: false, idleNudges: 0, exhaustedNotified: false };
+    state = { runUsedLoopTool: false, idleNudges: 0, exhaustedNotified: false, cardInjected: false };
     nudgeState.set(ctx, state);
   }
   return state;
@@ -56,8 +60,25 @@ export default function researchLoopExtension(pi: ExtensionAPI): void {
     stateFor(ctx).runUsedLoopTool = false;
   });
 
+  // One-time goal card: the first turn of a session with an active research
+  // carries the card in the system prompt; later turns rely on history and
+  // idle nudges. A new research_start resets the one-time injection.
+  pi.on("before_agent_start", async (event, ctx) => {
+    const researchPath = path.join(ctx.cwd, ".auto", "research.md");
+    if (!fs.existsSync(researchPath)) return undefined;
+    const state = readResearchFile(researchPath);
+    if (state === null || state.status === "finished") return undefined;
+    const s = stateFor(ctx);
+    if (s.cardInjected) return undefined;
+    s.cardInjected = true;
+    return { systemPrompt: `${event.systemPrompt}\n\n${buildInjection(state, INJECTION_BUDGET_BYTES)}` };
+  });
+
   pi.on("tool_execution_end", async (event, ctx) => {
-    if (LOOP_TOOLS.has(event.toolName)) stateFor(ctx).runUsedLoopTool = true;
+    if (!LOOP_TOOLS.has(event.toolName)) return;
+    const s = stateFor(ctx);
+    s.runUsedLoopTool = true;
+    if (event.toolName === "research_start") s.cardInjected = false;
   });
 
   pi.on("agent_settled", async (event, ctx) => {

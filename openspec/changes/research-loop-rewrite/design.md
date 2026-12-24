@@ -3,7 +3,7 @@
 ## Layout
 
 - `extensions/pi-research-loop/` — новый extension:
-  - `index.ts` — регистрация трёх тулов и idle-nudge (`agent_settled` + трекинг loop-тулов); per-turn инжект убран по уточнению владельца 2026-12-24 (напоминание только когда агент в idle, капы как в autoresearch auto-resume).
+  - `index.ts` — регистрация трёх тулов, one-time goal-card в systemPrompt (`before_agent_start`, один раз на сессию, сброс на новый `research_start`) и idle-nudge (`agent_settled` + трекинг loop-тулов); пер-ходовой инжект убран по уточнению владельца 2026-12-24 (напоминание когда агент в idle, капы как в autoresearch auto-resume; карточка один раз на старте — по предложению владельца 2026-12-24).
   - `research-file.ts` — модель `.auto/research.md`: parse/serialize/append/setStatus/archive/buildInjection.
   - `tools.ts` — `research_start` и `note` (`registerLoopTools`).
   - `finish.ts` — `finish_research` (`registerFinishTool`): state machine двух вызовов.
