@@ -49,6 +49,11 @@ automatic keep/discard git commits) was removed in favour of this minimal loop.
   measurement result); the second call finishes the research with a final report. Research
   tools are inert afterwards. `/research stop` ends the loop immediately by user instruction
   (terminal status plus a stop decision note, no measure run).
+- **Finish discipline.** The measure command is for diagnostics through the agent's own shell;
+  `finish_research` is the completion gate, not a measure runner, so it is never called to test
+  the measure script. Work is not finished while hypotheses or vectors remain open: solution
+  paths are explored until every vector has a verdict, and an unanswered owner question is
+  recorded rather than treated as a reason to finish.
 - **No git, no autonomous execution.** The extension never runs git and never starts
   experiments on its own.
 

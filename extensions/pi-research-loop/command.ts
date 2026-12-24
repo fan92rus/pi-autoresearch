@@ -27,6 +27,7 @@ export const RESEARCH_HOWTO = [
   "3. Review: note action=list / search / read; search covers closed notes by default.",
   "3b. Note lifecycle: when a vector is resolved (hypothesis confirmed or refuted), record the verdict (result/decision note referencing the id) and close the note — note(action=close, id, reason?); note(action=reopen, id) reverses it. list defaults to open notes (status filter open|closed|all).",
   "4. Finish: finish_research first call -> status finish-pending plus a verification prompt (the registered measure command re-runs, informative only); finish_research second call -> status finished, final report written, tools inert.",
+  "4b. Finish discipline: run the measure command through your own shell for diagnostics — finish_research is the completion gate, not a measure runner, so never call it to test the measure script. Do not finish while hypotheses or vectors remain open: keep exploring solution paths until every vector has a verdict and is closed; an unanswered owner question is recorded, not a reason to finish.",
   "5. Stop: /research stop ends the loop now by user instruction (status finished, a decision note records the stop; no measure run, no final report). research_start then archives the stopped file and starts a new loop.",
   "After finish, research_start archives the finished file and starts a new loop.",
 ].join("\n");
@@ -93,7 +94,7 @@ export function registerResearchCommand(pi: ExtensionAPI): void {
           `Start a research loop now. Goal: ${goal}`,
           "1) Call research_start with this goal; run the startup protocol from the goal card: formulate completely, close every self-verifiable point yourself first, ask me only about what remains (rounds until complete), refine the formulation with research_start.",
           "2) Loop: hypothesis -> experiment with your own tools -> note(...); review with note list/search.",
-          "3) When the goal is reached or no vectors remain: finish_research (first call returns the verification prompt), then finish_research again to finish.",
+          "3) Finish only when the goal is reached or ALL vectors are exhausted with verdicts (no open hypotheses; run the measure via your shell for diagnostics, not via finish_research): finish_research first call returns the verification prompt, then finish_research again to finish.",
           RESEARCH_HOWTO,
         ].join("\n"),
         { deliverAs: "followUp" },

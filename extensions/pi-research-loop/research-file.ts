@@ -424,6 +424,9 @@ export function buildInjection(state: ResearchState, budgetBytes: number): strin
     "4. Fix the complete formulation: research_start again (refines the active file, audit note appended). Never rewrite .auto/research.md by hand: formulation changes go through research_start refinement (audit note) and notes through note add, so the formulation history stays intact.",
     "## Note lifecycle",
     "When a vector is resolved (hypothesis confirmed or refuted): record the verdict as a result or decision note referencing the id, then close the note — note(action=close, id, reason?) appends the verdict when a reason is given. Closed notes leave this card and the widget but stay searchable (note search covers them by default; note list status=closed shows them; note action=reopen reverses a closure).",
+    "## Finish discipline",
+    "Run the measure command through your own shell for diagnostics. finish_research's first call is the completion gate (it re-runs the measure once as part of finishing), NOT a measure runner — never call finish_research to test or debug the measure script.",
+    "Do not finish while hypotheses or vectors remain open. Keep exploring solution paths until every vector has a verdict (result/decision note) and is closed. Finish only when the DoD is met (no open hypotheses), or when all vectors are exhausted with verdicts and evidence. An unanswered owner question is not a reason to finish: record it as a question note and keep working the remaining vectors.",
   ].join("\n");
   let used = Buffer.byteLength(card, "utf8");
   const openNotes = state.notes.filter((n) => !n.closed);

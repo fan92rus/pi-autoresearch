@@ -261,6 +261,22 @@ While a research is active, the goal reminder (goal card plus recent notes) MUST
 - WHEN the first `finish_research` call runs
 - THEN the command's result is captured and included in the verification prompt and the final report
 
+### Requirement: Finish discipline
+
+The goal card and the `/research` how-to MUST instruct the agent that `finish_research` is the completion gate, not a measure runner (the measure command is run for diagnostics through the agent's own shell), and that work is not finished while hypotheses or vectors remain open.
+
+#### Scenario: Measure diagnostics use the shell, not finish
+
+- GIVEN an active research with a measure command
+- WHEN the agent wants to check the measure script
+- THEN the instructions direct it to run the measure command through its own shell, and reserve `finish_research` for completion
+
+#### Scenario: Open vectors block finishing
+
+- GIVEN an active research with an open hypothesis or an unanswered owner question
+- WHEN the agent considers finishing
+- THEN the instructions direct it to keep working the remaining vectors, recording the open question as a note; an unanswered question alone does not block finishing once every vector has a verdict
+
 ### Requirement: No git automation
 
 The extension MUST NOT execute any git command at any point.
