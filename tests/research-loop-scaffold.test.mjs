@@ -48,6 +48,7 @@ test("old tests and coupled harness files are removed", () => {
     "spawn-guard.test.mjs",
     "rpc-behavior.test.mjs",
     "command.test.mjs",
+    "fixture-schema.test.mjs",
   ]);
   const stray = fs
     .readdirSync(rel("tests"))
