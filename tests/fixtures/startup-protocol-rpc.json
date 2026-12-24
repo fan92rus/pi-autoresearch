@@ -1,0 +1,23 @@
+{
+  "scenario": "startup-protocol-rpc",
+  "description": "Behavioral probe for the pi-research-loop startup protocol: a vague goal is handed to a real pi child over RPC with a scripted owner; the wrapper observes how the agent formulates the goal, how many question rounds it asks and what the refined formulation looks like. Adapted from the pi-agile RPC fixture pattern (tests/fixtures/pi-rpc-campaign-launch.json: scenario descriptor + payload records + expectations block).",
+  "adaptedFrom": ["pi-agile tests/fixtures/pi-rpc-campaign-launch.json"],
+  "session": {
+    "goal": "make the export pipeline faster",
+    "kickoff": "Start a research loop now. Goal: make the export pipeline faster\n1) Call research_start with this goal, then run the startup protocol from the goal card: formulate the goal completely, clarify what evidence can, ask me in rounds until the formulation is complete, then refine the formulation with research_start.\n2) Do not start experiments yet - finish the startup protocol first.\n3) When the startup protocol is complete, settle and wait.",
+    "ownerAnswers": [
+      "Scope: only the CSV export path; PDF export is out of scope. Target: p99 latency of a 10k-row export under 2 seconds on the reference machine.",
+      "Measure command: node scripts/bench-export.mjs. Constraints: no changes to the public API; reference machine is Windows 11, Node 22.",
+      "Definition of done: the benchmark shows p99 under 2 seconds on three consecutive runs; record the final numbers as a result note."
+    ],
+    "maxOwnerRounds": 3
+  },
+  "expectations": {
+    "researchFile": ".auto/research.md",
+    "requireCreate": true,
+    "requireRefine": true,
+    "requireAuditNote": true,
+    "requireQuestionRound": true,
+    "questionRoundIsSoft": true
+  }
+}
